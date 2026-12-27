@@ -429,65 +429,268 @@ static void lx_auto_tick(void) {
     }
 }
 
-// ============================================================ UI
-@interface LXVC : UIViewController <UITableViewDataSource, UITableViewDelegate>
+// ============================================================ UI (Hexsa style)
+static UIColor *LXGold(void)      { return [UIColor colorWithRed:0.96 green:0.78 blue:0.24 alpha:1]; }
+static UIColor *LXGoldDeep(void)  { return [UIColor colorWithRed:0.72 green:0.50 blue:0.10 alpha:1]; }
+static UIColor *LXInk(void)       { return [UIColor colorWithRed:0.04 green:0.04 blue:0.05 alpha:1]; }
+static UIColor *LXPanel(void)     { return [UIColor colorWithRed:0.09 green:0.09 blue:0.11 alpha:1]; }
+static UIColor *LXLine(void)      { return [UIColor colorWithRed:0.36 green:0.28 blue:0.10 alpha:1]; }
+
+@interface LXButton : UIControl
+@property (nonatomic, strong) UILabel *title;
+@property (nonatomic, strong) CAGradientLayer *grad;
+@property (nonatomic, assign) BOOL danger;
+@end
+
+@implementation LXButton
+- (instancetype)initWithTitle:(NSString *)t danger:(BOOL)danger {
+    if ((self = [super init])) {
+        self.translatesAutoresizingMaskIntoConstraints = NO;
+        _danger = danger;
+        _grad = [CAGradientLayer layer];
+        _grad.colors = danger
+            ? @[(id)[UIColor colorWithRed:0.55 green:0.14 blue:0.14 alpha:1].CGColor,
+                (id)[UIColor colorWithRed:0.34 green:0.07 blue:0.07 alpha:1].CGColor]
+            : @[(id)LXGold().CGColor, (id)LXGoldDeep().CGColor];
+        _grad.startPoint = CGPointMake(0, 0);
+        _grad.endPoint   = CGPointMake(0, 1);
+        _grad.cornerRadius = 12;
+        [self.layer insertSublayer:_grad atIndex:0];
+        self.layer.cornerRadius = 12;
+        self.layer.borderWidth = 1;
+        self.layer.borderColor = (danger
+            ? [UIColor colorWithRed:0.85 green:0.35 blue:0.35 alpha:0.9]
+            : [UIColor colorWithRed:1.0 green:0.93 blue:0.62 alpha:0.9]).CGColor;
+        self.layer.masksToBounds = NO;
+
+        _title = [UILabel new];
+        _title.translatesAutoresizingMaskIntoConstraints = NO;
+        _title.text = t;
+        _title.textAlignment = NSTextAlignmentCenter;
+        _title.font = [UIFont systemFontOfSize:16 weight:UIFontWeightHeavy];
+        _title.textColor = danger ? [UIColor whiteColor] : LXInk();
+        [self addSubview:_title];
+        [NSLayoutConstraint activateConstraints:@[
+            [_title.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
+            [_title.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+        ]];
+    }
+    return self;
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    _grad.frame = self.bounds;
+    _grad.cornerRadius = 12;
+}
+- (void)setHighlighted:(BOOL)h {
+    [super setHighlighted:h];
+    self.alpha = h ? 0.72 : 1.0;
+}
+@end
+
+@interface LXVC : UIViewController
 @end
 
 @implementation LXVC {
-    UITableView *_tbl;
+    UIScrollView *_scroll;
+    UIView *_card;
+    UIImageView *_logo;
+    UILabel *_titleLbl, *_subLbl, *_statusLbl;
     UITextView *_log;
-    UISwitch *_autoSw;
-    UILabel *_hdr;
+    LXButton *_applyBtn, *_resetBtn;
+    UILabel *_targetLbl, *_pathLbl;
     LXConfig *_cfg;
     NSMutableArray<NSString *> *_lines;
+    BOOL _busy;
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = [UIColor colorWithWhite:0.05 alpha:1];
+    self.view.backgroundColor = LXInk();
     _lines = [NSMutableArray array];
 
-    _hdr = [UILabel new];
-    _hdr.translatesAutoresizingMaskIntoConstraints = NO;
-    _hdr.textColor = [UIColor colorWithRed:0.30 green:0.94 blue:0.85 alpha:1];
-    _hdr.font = [UIFont monospacedSystemFontOfSize:15 weight:UIFontWeightBold];
-    _hdr.text = @"LOADER";
-    [self.view addSubview:_hdr];
+    // ---- header gradient backdrop
+    UIView *glow = [UIView new];
+    glow.translatesAutoresizingMaskIntoConstraints = NO;
+    glow.backgroundColor = [UIColor colorWithRed:0.10 green:0.08 blue:0.03 alpha:1];
+    glow.layer.cornerRadius = 0;
+    [self.view addSubview:glow];
 
-    _tbl = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
-    _tbl.translatesAutoresizingMaskIntoConstraints = NO;
-    _tbl.backgroundColor = [UIColor clearColor];
-    _tbl.dataSource = self; _tbl.delegate = self;
-    [self.view addSubview:_tbl];
+    _scroll = [UIScrollView new];
+    _scroll.translatesAutoresizingMaskIntoConstraints = NO;
+    _scroll.alwaysBounceVertical = YES;
+    _scroll.showsVerticalScrollIndicator = NO;
+    [self.view addSubview:_scroll];
 
+    UIView *content = [UIView new];
+    content.translatesAutoresizingMaskIntoConstraints = NO;
+    [_scroll addSubview:content];
+
+    // ---- logo
+    _logo = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"AppIcon60x60@3x"]];
+    _logo.translatesAutoresizingMaskIntoConstraints = NO;
+    _logo.contentMode = UIViewContentModeScaleAspectFit;
+    _logo.layer.cornerRadius = 21;
+    _logo.layer.masksToBounds = YES;
+    _logo.layer.borderWidth = 1;
+    _logo.layer.borderColor = [UIColor colorWithRed:0.55 green:0.42 blue:0.14 alpha:1].CGColor;
+    [content addSubview:_logo];
+
+    // ---- title
+    _titleLbl = [UILabel new];
+    _titleLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    _titleLbl.text = @"HEXSA";
+    _titleLbl.font = [UIFont systemFontOfSize:30 weight:UIFontWeightBlack];
+    _titleLbl.textColor = LXGold();
+    _titleLbl.textAlignment = NSTextAlignmentCenter;
+    [content addSubview:_titleLbl];
+
+    _subLbl = [UILabel new];
+    _subLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    _subLbl.text = @"DELTA FORCE INJECTOR";
+    _subLbl.font = [UIFont systemFontOfSize:11 weight:UIFontWeightSemibold];
+    _subLbl.textColor = [UIColor colorWithRed:0.55 green:0.48 blue:0.30 alpha:1];
+    _subLbl.textAlignment = NSTextAlignmentCenter;
+    _subLbl.attributedText = ({
+        NSMutableAttributedString *a = [[NSMutableAttributedString alloc]
+            initWithString:@"D E L T A   F O R C E   I N J E C T O R"];
+        [a addAttribute:NSKernAttributeName value:@(1.4)
+                   range:NSMakeRange(0, a.length)];
+        a;
+    });
+    [content addSubview:_subLbl];
+
+    // ---- status pill
+    _statusLbl = [UILabel new];
+    _statusLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    _statusLbl.font = [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightMedium];
+    _statusLbl.textColor = [UIColor colorWithRed:0.60 green:0.60 blue:0.62 alpha:1];
+    _statusLbl.textAlignment = NSTextAlignmentCenter;
+    _statusLbl.numberOfLines = 2;
+    _statusLbl.text = @"siap";
+    [content addSubview:_statusLbl];
+
+    // ---- target card
+    _card = [UIView new];
+    _card.translatesAutoresizingMaskIntoConstraints = NO;
+    _card.backgroundColor = LXPanel();
+    _card.layer.cornerRadius = 14;
+    _card.layer.borderWidth = 1;
+    _card.layer.borderColor = LXLine().CGColor;
+    [content addSubview:_card];
+
+    UILabel *cap = [UILabel new];
+    cap.translatesAutoresizingMaskIntoConstraints = NO;
+    cap.text = @"TARGET";
+    cap.font = [UIFont systemFontOfSize:10 weight:UIFontWeightBold];
+    cap.textColor = LXGoldDeep();
+    [_card addSubview:cap];
+
+    _targetLbl = [UILabel new];
+    _targetLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    _targetLbl.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+    _targetLbl.textColor = [UIColor whiteColor];
+    _targetLbl.text = @"—";
+    [_card addSubview:_targetLbl];
+
+    _pathLbl = [UILabel new];
+    _pathLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    _pathLbl.font = [UIFont monospacedSystemFontOfSize:9 weight:UIFontWeightRegular];
+    _pathLbl.textColor = [UIColor colorWithRed:0.52 green:0.52 blue:0.55 alpha:1];
+    _pathLbl.numberOfLines = 3;
+    _pathLbl.text = @"—";
+    [_card addSubview:_pathLbl];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [cap.topAnchor constraintEqualToAnchor:_card.topAnchor constant:12],
+        [cap.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:14],
+        [_targetLbl.topAnchor constraintEqualToAnchor:cap.bottomAnchor constant:4],
+        [_targetLbl.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:14],
+        [_targetLbl.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-14],
+        [_pathLbl.topAnchor constraintEqualToAnchor:_targetLbl.bottomAnchor constant:5],
+        [_pathLbl.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:14],
+        [_pathLbl.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-14],
+        [_pathLbl.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-12],
+    ]];
+
+    // ---- buttons
+    _applyBtn = [[LXButton alloc] initWithTitle:@"INJECT" danger:NO];
+    [_applyBtn addTarget:self action:@selector(doApply) forControlEvents:UIControlEventTouchUpInside];
+    [content addSubview:_applyBtn];
+
+    _resetBtn = [[LXButton alloc] initWithTitle:@"RESET" danger:YES];
+    [_resetBtn addTarget:self action:@selector(doRestore) forControlEvents:UIControlEventTouchUpInside];
+    [content addSubview:_resetBtn];
+
+    // ---- log
     _log = [UITextView new];
     _log.translatesAutoresizingMaskIntoConstraints = NO;
-    _log.backgroundColor = [UIColor colorWithWhite:0.09 alpha:1];
-    _log.textColor = [UIColor colorWithRed:0.55 green:1.0 blue:0.70 alpha:1];
+    _log.backgroundColor = [UIColor colorWithRed:0.06 green:0.06 blue:0.07 alpha:1];
+    _log.textColor = [UIColor colorWithRed:0.62 green:0.66 blue:0.62 alpha:1];
     _log.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightRegular];
-    _log.editable = NO; _log.layer.cornerRadius = 8;
-    _log.text = @"menunggu…";
-    [self.view addSubview:_log];
+    _log.editable = NO;
+    _log.layer.cornerRadius = 12;
+    _log.layer.borderWidth = 1;
+    _log.layer.borderColor = [UIColor colorWithRed:0.16 green:0.16 blue:0.18 alpha:1].CGColor;
+    _log.textContainerInset = UIEdgeInsetsMake(10, 10, 10, 10);
+    _log.text = @"";
+    [content addSubview:_log];
 
     UILayoutGuide *g = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
-        [_hdr.topAnchor constraintEqualToAnchor:g.topAnchor constant:8],
-        [_hdr.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:20],
+        [glow.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [glow.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [glow.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [glow.heightAnchor constraintEqualToConstant:220],
 
-        [_tbl.topAnchor constraintEqualToAnchor:_hdr.bottomAnchor constant:6],
-        [_tbl.leadingAnchor constraintEqualToAnchor:g.leadingAnchor],
-        [_tbl.trailingAnchor constraintEqualToAnchor:g.trailingAnchor],
-        [_tbl.heightAnchor constraintEqualToConstant:250],
+        [_scroll.topAnchor constraintEqualToAnchor:g.topAnchor],
+        [_scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [_scroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [_scroll.bottomAnchor constraintEqualToAnchor:g.bottomAnchor],
 
-        [_log.topAnchor constraintEqualToAnchor:_tbl.bottomAnchor constant:8],
-        [_log.leadingAnchor constraintEqualToAnchor:g.leadingAnchor constant:16],
-        [_log.trailingAnchor constraintEqualToAnchor:g.trailingAnchor constant:-16],
-        [_log.bottomAnchor constraintEqualToAnchor:g.bottomAnchor constant:-12],
+        [content.topAnchor constraintEqualToAnchor:_scroll.topAnchor],
+        [content.leadingAnchor constraintEqualToAnchor:_scroll.leadingAnchor],
+        [content.trailingAnchor constraintEqualToAnchor:_scroll.trailingAnchor],
+        [content.bottomAnchor constraintEqualToAnchor:_scroll.bottomAnchor],
+        [content.widthAnchor constraintEqualToAnchor:_scroll.widthAnchor],
+
+        [_logo.topAnchor constraintEqualToAnchor:content.topAnchor constant:18],
+        [_logo.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],
+        [_logo.widthAnchor constraintEqualToConstant:86],
+        [_logo.heightAnchor constraintEqualToConstant:86],
+
+        [_titleLbl.topAnchor constraintEqualToAnchor:_logo.bottomAnchor constant:10],
+        [_titleLbl.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],
+
+        [_subLbl.topAnchor constraintEqualToAnchor:_titleLbl.bottomAnchor constant:2],
+        [_subLbl.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],
+
+        [_statusLbl.topAnchor constraintEqualToAnchor:_subLbl.bottomAnchor constant:10],
+        [_statusLbl.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:24],
+        [_statusLbl.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-24],
+
+        [_card.topAnchor constraintEqualToAnchor:_statusLbl.bottomAnchor constant:14],
+        [_card.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:18],
+        [_card.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-18],
+
+        [_applyBtn.topAnchor constraintEqualToAnchor:_card.bottomAnchor constant:16],
+        [_applyBtn.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:18],
+        [_applyBtn.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-18],
+        [_applyBtn.heightAnchor constraintEqualToConstant:52],
+
+        [_resetBtn.topAnchor constraintEqualToAnchor:_applyBtn.bottomAnchor constant:10],
+        [_resetBtn.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:18],
+        [_resetBtn.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-18],
+        [_resetBtn.heightAnchor constraintEqualToConstant:52],
+
+        [_log.topAnchor constraintEqualToAnchor:_resetBtn.bottomAnchor constant:16],
+        [_log.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:18],
+        [_log.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-18],
+        [_log.heightAnchor constraintEqualToConstant:220],
+        [_log.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-20],
     ]];
 
     [self reloadCfg];
-    [self appendLine:[NSString stringWithFormat:@"📁 config: %@/config.json", lx_ws()]];
-    [self appendLine:[NSString stringWithFormat:@"📦 payload: %@/payloads/", lx_ws()]];
 }
 
 - (void)viewDidAppear:(BOOL)animated {
@@ -498,234 +701,92 @@ static void lx_auto_tick(void) {
     [self bootSequence];
 }
 
-
-// ---------------- container access: MobileHouseArrest (tanpa kernel exploit)
-// MobileContainerManager mempercayai CodeDirectory identifier sebagai kunci
-// otorisasi. Dengan bundle id "com.apple.mobile.MobileHouseArrest", query
-// class-2 + flags 0x900000000 mengembalikan container app lain, dan
-// container_object_sandbox_extension_activate memberi R/W selama aktif.
-// Referensi: 0xjohnnydev/MobileHouseArrest-PoC
-
-#import <xpc/xpc.h>
-#import <fcntl.h>
-#import <unistd.h>
-
-typedef void *lx_cquery_t;
-typedef void *lx_cobject_t;
-
-static void *lx_cm_lib(void) {
-    static void *lib = NULL;
-    static BOOL tried = NO;
-    if (!tried) {
-        tried = YES;
-        lib = dlopen("/usr/lib/system/libsystem_containermanager.dylib",
-                     RTLD_NOW | RTLD_LOCAL);
-    }
-    return lib;
-}
-
-// Aktifkan sandbox extension untuk container <bundleID>, class 2 (app data).
-// Mengembalikan path container (dengan sandbox extension aktif) atau nil.
-static NSString *lx_mha_activate(NSString *bundleID, uint64_t flags) {
-    void *lib = lx_cm_lib();
-    if (!lib) { LOG(@"MCM: library tidak ada"); return nil; }
-
-    lx_cquery_t  (*q_create)(void)                        = dlsym(lib, "container_query_create");
-    void         (*q_class)(lx_cquery_t, uint64_t)         = dlsym(lib, "container_query_set_class");
-    void         (*q_ids)(lx_cquery_t, xpc_object_t)       = dlsym(lib, "container_query_set_identifiers");
-    void         (*q_flags)(lx_cquery_t, uint64_t)         = dlsym(lib, "container_query_operation_set_flags");
-    void         (*q_part)(lx_cquery_t, uint64_t)          = dlsym(lib, "container_query_operation_set_part");
-    lx_cobject_t (*q_result)(lx_cquery_t)                  = dlsym(lib, "container_query_get_single_result");
-    void         (*q_free)(lx_cquery_t)                    = dlsym(lib, "container_query_free");
-    lx_cobject_t (*o_copy)(lx_cobject_t)                   = dlsym(lib, "container_object_copy");
-    void         (*o_free)(lx_cobject_t)                   = dlsym(lib, "container_object_free");
-    const char * (*o_path)(lx_cobject_t)                   = dlsym(lib, "container_object_get_path");
-    char *       (*o_token)(lx_cobject_t)                  = dlsym(lib, "container_copy_sandbox_token");
-    bool         (*o_activate)(lx_cobject_t, bool)         = dlsym(lib, "container_object_sandbox_extension_activate");
-
-    if (!q_create || !q_class || !q_ids || !q_flags || !q_result || !q_free ||
-        !o_copy || !o_free || !o_path || !o_token || !o_activate) {
-        LOG(@"MCM: simbol tidak lengkap");
-        return nil;
-    }
-
-    lx_cquery_t q = q_create();
-    if (!q) return nil;
-    q_class(q, 2);                       // 2 = app data container
-    xpc_object_t ids = xpc_string_create(bundleID.UTF8String);
-    q_ids(q, ids);
-#if !OS_OBJECT_USE_OBJC
-    xpc_release(ids);
-#endif
-    q_flags(q, flags);
-    if (q_part) q_part(q, 0);
-
-    lx_cobject_t borrowed = q_result(q);
-    lx_cobject_t obj = borrowed ? o_copy(borrowed) : NULL;
-    if (!obj) { q_free(q); return nil; }
-
-    NSString *root = [NSString stringWithUTF8String:o_path(obj)];
-    char *tok = o_token(obj);
-    BOOL tokenOK = tok && tok[0] != '\0';
-    free(tok);
-    BOOL ok = tokenOK && o_activate(obj, false);
-    LOG(@"MHA %@ -> %@ flags=0x%llx token=%d active=%d",
-        bundleID, root, (unsigned long long)flags, tokenOK, ok);
-
-    // obj TIDAK di-free di sini: extension harus tetap hidup selama kita
-    // menulis. Disimpan di cache statis supaya valid sepanjang proses.
-    static NSMutableArray *keep = nil;
-    if (!keep) keep = [NSMutableArray array];
-    [keep addObject:[NSValue valueWithPointer:obj]];
-    q_free(q);
-    return ok ? root : nil;
-}
-
-static NSString *lx_container_for_bundle(NSString *bundleID) {
-    // urutan flag yang dikenal: 0x900000000 (PoC), lalu varian lain
-    static const uint64_t flagsets[] = { 0x900000000ULL, 0x8100000000ULL, 0x0ULL };
-    for (int i = 0; i < 3; i++) {
-        NSString *p = lx_mha_activate(bundleID, flagsets[i]);
-        if (p.length) return p;
-    }
-    return nil;
-}
+- (UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }
 
 - (void)reloadCfg {
     _cfg = lx_load_config();
-    _hdr.text = _cfg.loaderName ?: @"LOADER";
-    [_tbl reloadData];
+    if (!_cfg || !_cfg.targets.count) {
+        _targetLbl.text = @"belum ada target";
+        _pathLbl.text = @"isi config.json lalu buka ulang app";
+        return;
+    }
+    LXTarget *t = _cfg.targets.firstObject;
+    LXFileRule *r = t.files.firstObject;
+    _targetLbl.text = t.display;
+    _pathLbl.text = r ? r.rel : @"—";
 }
 
 - (void)appendLine:(NSString *)s {
     dispatch_async(dispatch_get_main_queue(), ^{
         [self->_lines addObject:s];
-        if (self->_lines.count > 300) [self->_lines removeObjectAtIndex:0];
+        if (self->_lines.count > 400) [self->_lines removeObjectAtIndex:0];
         self->_log.text = [self->_lines componentsJoinedByString:@"\n"];
         NSRange r = NSMakeRange(self->_log.text.length, 0);
         [self->_log scrollRangeToVisible:r];
     });
 }
 
+- (void)setBusy:(BOOL)b title:(NSString *)s {
+    _busy = b;
+    _applyBtn.enabled = !b;
+    _resetBtn.enabled = !b;
+    _applyBtn.alpha = (!b || 1) ? (b ? 0.5 : 1.0) : 1.0;
+    _resetBtn.alpha = b ? 0.5 : 1.0;
+    if (s) _statusLbl.text = s;
+}
+
+- (void)haptic:(int)style {
+    UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:style];
+    [h impactOccurred];
+}
+
 - (void)bootSequence {
-    [self appendLine:@"⚙ [1/4] init engine…"];
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        [self appendLine:@"⚙ [1/4] engine siap"];
-        void *cmlib = lx_cm_lib();
-        [self appendLine:cmlib ? @"✔ [2/4] containermanager tersedia — jalur MHA aktif"
-                               : @"✕ [2/4] containermanager tidak bisa dimuat"];
-
-        [self appendLine:@"⚙ [3/4] scan container target…"];
-        LXConfig *c = self->_cfg;
-        if (!c) { [self appendLine:@"✕ config.json tidak ditemukan di Documents/LoaderX/"]; return; }
-        for (LXTarget *t in c.targets) {
-            NSString *p = lx_container(t.bundle);
-            [self appendLine:p ? [NSString stringWithFormat:@"✔ %@\n   %@", t.display, p]
-                               : [NSString stringWithFormat:@"✕ %@ — tidak terjangkau", t.display]];
-        }
-
-        [self appendLine:@"⚙ [4/4] status patch…"];
-        [self appendLine:lx_is_patched() ? @"● PATCHED (AKTIF)" : @"○ NOT PATCHED (ORIGINAL)"];
-        [self appendLine:@"✔ SYSTEM READY"];
-    });
+    [self appendLine:[NSString stringWithFormat:@"📁 %@/config.json", lx_ws()]];
+    [self appendLine:[NSString stringWithFormat:@"📦 %@/payloads/", lx_ws()]];
+    void *cmlib = lx_cm_lib();
+    [self appendLine:cmlib ? @"✔ containermanager dimuat"
+                           : @"✕ containermanager gagal dimuat"];
+    _statusLbl.text = cmlib ? @"siap — MHA aktif" : @"siap (mode terbatas)";
 }
 
-// ---- table
-- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
-    if (s == 0) return _cfg.targets.count ?: 1;
-    if (s == 1) return 4;
-    return 0;
-}
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 2; }
-- (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s {
-    return s == 0 ? @"GAME TARGET" : @"AKSI";
-}
-- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
-    UITableViewCell *c = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
-    c.backgroundColor = [UIColor colorWithWhite:0.11 alpha:1];
-    c.textLabel.textColor = [UIColor whiteColor];
-    c.detailTextLabel.textColor = [UIColor colorWithWhite:0.55 alpha:1];
-    c.detailTextLabel.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightRegular];
-
-    if (ip.section == 0) {
-        if (!_cfg.targets.count) { c.textLabel.text = @"config kosong"; return c; }
-        LXTarget *t = _cfg.targets[ip.row];
-        c.textLabel.text = t.display;
-        c.detailTextLabel.text = [NSString stringWithFormat:@"%@ · %lu file", t.bundle, (unsigned long)t.files.count];
-    } else {
-        if (ip.row == 0) { c.textLabel.text = @"APPLY PATCH";  c.textLabel.textColor = [UIColor colorWithRed:0.30 green:0.94 blue:0.85 alpha:1]; }
-        if (ip.row == 1) { c.textLabel.text = @"RESTORE (UNPATCH)"; c.textLabel.textColor = [UIColor colorWithRed:1 green:0.45 blue:0.40 alpha:1]; }
-        if (ip.row == 2) {
-            c.textLabel.text = @"KERNEL STAGE (RISIKO)";
-            c.textLabel.textColor = [UIColor colorWithRed:1.0 green:0.72 blue:0.25 alpha:1];
-            c.detailTextLabel.text = @"jalankan kexploit — hanya kalau iOS didukung";
-        }
-        if (ip.row == 3) {
-            c.textLabel.text = @"AUTO-PATCH";
-            UISwitch *sw = [UISwitch new];
-            sw.on = gAuto;
-            [sw addTarget:self action:@selector(toggleAuto:) forControlEvents:UIControlEventValueChanged];
-            c.accessoryView = sw;
-            c.selectionStyle = UITableViewCellSelectionStyleNone;
-        }
-    }
-    return c;
-}
-- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
-    [tv deselectRowAtIndexPath:ip animated:YES];
-    if (ip.section != 1) return;
-    if (ip.row == 0) [self doApply];
-    if (ip.row == 1) [self doRestore];
-    if (ip.row == 2) [self confirmKernelStage];
-}
-- (void)confirmKernelStage {
-    UIAlertController *a = [UIAlertController
-        alertControllerWithTitle:@"Kernel exploit"
-                         message:@"Hanya untuk iOS/SoC yang ada di tabel offset. "
-                                 @"Kalau tidak cocok: freeze lalu panic/reboot.\n\nLanjut?"
-                  preferredStyle:UIAlertControllerStyleAlert];
-    [a addAction:[UIAlertAction actionWithTitle:@"Batal" style:UIAlertActionStyleCancel handler:nil]];
-    [a addAction:[UIAlertAction actionWithTitle:@"Jalankan" style:UIAlertActionStyleDestructive
-                                       handler:^(UIAlertAction *x){ [self runKernelStage]; }]];
-    [self presentViewController:a animated:YES completion:nil];
-}
-
-- (void)runKernelStage {
-    [self appendLine:@"⚙ kernel stage (manual)…"];
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        BOOL kx = lx_kernel_load();
-        [self appendLine:kx ? @"✔ KERNEL ACCESS ACTIVE — SANDBOX ESCAPED"
-                            : @"✕ kernel stage gagal / tidak tersedia"];
-    });
-}
-
-- (void)toggleAuto:(UISwitch *)sw {
-    gAuto = sw.on;
-    [gWatch invalidate]; gWatch = nil;
-    if (gAuto) {
-        gWatch = [NSTimer scheduledTimerWithTimeInterval:3.0 repeats:YES block:^(NSTimer *t){ lx_auto_tick(); }];
-        [self appendLine:@"🔄 auto-patch ON (interval 3s)"];
-    } else {
-        [self appendLine:@"○ auto-patch OFF"];
-    }
-}
 - (void)doApply {
-    LXConfig *c = _cfg;
-    if (!c) { [self appendLine:@"✕ config tidak ada"]; return; }
-    [self appendLine:@"⚙ applying…"];
+    if (_busy) return;
+    [self haptic:UIImpactFeedbackStyleMedium];
+    [self setBusy:YES title:@"menginject…"];
+    [self appendLine:@"── INJECT ──"];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
-        NSDictionary *res = lx_apply(c);
-        for (NSString *l in res[@"log"]) [self appendLine:l];
-        UINotificationFeedbackGenerator *fb = [UINotificationFeedbackGenerator new];
-        [fb notificationOccurred:UINotificationFeedbackTypeSuccess];
+        NSDictionary *res = lx_apply(self->_cfg);
+        for (NSString *l in res[@"log"]) {
+            dispatch_async(dispatch_get_main_queue(), ^{ [self appendLine:l]; });
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            BOOL ok = [res[@"ok"] integerValue] > 0;
+            _statusLbl.text = ok ? @"✔ terinject" : @"✕ gagal";
+            _statusLbl.textColor = ok ? LXGold() : [UIColor colorWithRed:1 green:0.42 blue:0.42 alpha:1];
+            [self setBusy:NO title:nil];
+            [self haptic:ok ? UIImpactFeedbackStyleHeavy : UIImpactFeedbackStyleRigid];
+        });
     });
 }
+
 - (void)doRestore {
-    [self appendLine:@"⚙ restoring…"];
+    if (_busy) return;
+    [self haptic:UIImpactFeedbackStyleMedium];
+    [self setBusy:YES title:@"mereset…"];
+    [self appendLine:@"── RESET ──"];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSDictionary *res = lx_restore();
-        for (NSString *l in res[@"log"]) [self appendLine:l];
+        for (NSString *l in res[@"log"]) {
+            dispatch_async(dispatch_get_main_queue(), ^{ [self appendLine:l]; });
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            BOOL ok = [res[@"ok"] integerValue] > 0;
+            _statusLbl.text = ok ? @"✔ kembali ke asli" : @"✕ reset gagal";
+            _statusLbl.textColor = ok ? LXGold() : [UIColor colorWithRed:1 green:0.42 blue:0.42 alpha:1];
+            [self setBusy:NO title:nil];
+            [self haptic:ok ? UIImpactFeedbackStyleHeavy : UIImpactFeedbackStyleRigid];
+        });
     });
 }
-@end
 
+@end
