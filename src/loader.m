@@ -118,6 +118,168 @@ static LXConfig *lx_load_config(void) {
     return c;
 }
 
+// ============================================================ licensing (keyguard)
+// Server menandatangani setiap respons: ECDSA P-256 atas "${X-Timestamp}.${body}".
+// Public key di bawah adalah pasangan dari SIGNING_PRIVATE_KEY_JWK di worker.
+// Kalau tanda tangan tidak valid → app berhenti (fail closed).
+
+#import <Security/Security.h>
+
+static NSString * const kLicenseURL   = @"https://keyguard-worker.rafaszmotenzy.workers.dev";
+static NSString * const kPubKeyB64    = @"BKxeNBgrefdnCN14qYnXxHB+n+5YJ83n0l8TQktIZlPxzuAeX/CFfzH2BU0H86nO+vBBQ9RxWyuZ0oI44m7+Agc=";
+static NSString * const kKeychainSvc  = @"com.hexsa.loaderx.license";
+static NSString * const kKeychainAcct = @"token";
+
+typedef NS_ENUM(NSInteger, LXLicenseState) {
+    LXLicenseUnknown = 0,
+    LXLicenseValid,
+    LXLicenseInvalid,
+    LXLicenseExpired,
+    LXLicenseNetwork,
+    LXLicenseTampered,
+};
+
+static NSString *lx_device_id(void) {
+    NSString *v = UIDevice.currentDevice.identifierForVendor.UUIDString;
+    return v.length ? v : @"unknown-device";
+}
+
+// ---- keychain
+static void lx_kc_set(NSString *key, NSString *val) {
+    NSDictionary *q = @{ (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+                         (__bridge id)kSecAttrService: kKeychainSvc,
+                         (__bridge id)kSecAttrAccount: key };
+    SecItemDelete((__bridge CFDictionaryRef)q);
+    if (!val) return;
+    NSMutableDictionary *i = [q mutableCopy];
+    i[(__bridge id)kSecValueData] = [val dataUsingEncoding:NSUTF8StringEncoding];
+    i[(__bridge id)kSecAttrAccessible] = (__bridge id)kSecAttrAccessibleAfterFirstUnlock;
+    SecItemAdd((__bridge CFDictionaryRef)i, NULL);
+}
+static NSString *lx_kc_get(NSString *key) {
+    NSDictionary *q = @{ (__bridge id)kSecClass: (__bridge id)kSecClassGenericPassword,
+                         (__bridge id)kSecAttrService: kKeychainSvc,
+                         (__bridge id)kSecAttrAccount: key,
+                         (__bridge id)kSecReturnData: @YES,
+                         (__bridge id)kSecMatchLimit: (__bridge id)kSecMatchLimitOne };
+    CFTypeRef out = NULL;
+    if (SecItemCopyMatching((__bridge CFDictionaryRef)q, &out) != errSecSuccess) return nil;
+    NSData *d = (__bridge_transfer NSData *)out;
+    return [[NSString alloc] initWithData:d encoding:NSUTF8StringEncoding];
+}
+
+// ---- base64 / DER helpers
+static NSData *lx_b64dec(NSString *s) {
+    return [[NSData alloc] initWithBase64EncodedString:s
+        options:NSDataBase64DecodingIgnoreUnknownCharacters];
+}
+
+// ubah DER (SEQUENCE{INTEGER r, INTEGER s}) ke raw 64 byte P1363 yang dipakai CryptoKit
+static NSData *lx_der_to_p1363(NSData *der) {
+    const uint8_t *p = der.bytes; NSUInteger n = der.length, i = 0;
+    if (n < 8 || p[i++] != 0x30) return nil;
+    if (p[i] & 0x80) i += 1 + (p[i] & 0x7f); else i += 1;
+    if (i >= n || p[i++] != 0x02) return nil;
+    NSUInteger lr = p[i++]; if (i + lr > n) return nil;
+    const uint8_t *r = p + i; i += lr;
+    if (i >= n || p[i++] != 0x02) return nil;
+    NSUInteger ls = p[i++]; if (i + ls > n) return nil;
+    const uint8_t *s = p + i;
+
+    uint8_t out[64] = {0};
+    NSUInteger ro = (lr > 32) ? lr - 32 : 0, so = (ls > 32) ? ls - 32 : 0;
+    NSUInteger rl = lr - ro, sl = ls - so;
+    if (rl > 32 || sl > 32) return nil;
+    memcpy(out + (32 - rl), r + ro, rl);
+    memcpy(out + 32 + (32 - sl), s + so, sl);
+    return [NSData dataWithBytes:out length:64];
+}
+
+// verifikasi ECDSA P-256 (SHA-256) dengan public key tertanam
+static BOOL lx_verify_sig(NSString *timestamp, NSData *body, NSString *sigB64) {
+    NSData *x963 = lx_b64dec(kPubKeyB64);
+    if (x963.length != 65 || ((const uint8_t *)x963.bytes)[0] != 0x04) return NO;
+    NSData *der = lx_b64dec(sigB64);
+    NSData *raw = lx_der_to_p1363(der);
+    if (!raw) return NO;
+
+    NSMutableData *msg = [NSMutableData data];
+    [msg appendData:[timestamp dataUsingEncoding:NSUTF8StringEncoding]];
+    [msg appendBytes:"." length:1];
+    [msg appendData:body];
+
+    NSDictionary *attrs = @{
+        (__bridge id)kSecAttrKeyType: (__bridge id)kSecAttrKeyTypeECSECPrimeRandom,
+        (__bridge id)kSecAttrKeyClass: (__bridge id)kSecAttrKeyClassPublic,
+        (__bridge id)kSecAttrKeySizeInBits: @256,
+    };
+    CFErrorRef err = NULL;
+    SecKeyRef pk = SecKeyCreateWithData((__bridge CFDataRef)x963,
+                                        (__bridge CFDictionaryRef)attrs, &err);
+    if (!pk) { if (err) CFRelease(err); return NO; }
+
+    BOOL ok = NO;
+    if (@available(iOS 10.0, *)) {
+        SecKeyAlgorithm alg = kSecKeyAlgorithmECDSASignatureMessageX962SHA256;
+        ok = SecKeyVerifySignature(pk, alg, (__bridge CFDataRef)msg,
+                                   (__bridge CFDataRef)der, &err);
+    }
+    CFRelease(pk);
+    if (err) CFRelease(err);
+    return ok;
+}
+
+// ---- validasi ke server
+static LXLicenseState lx_validate(NSString *key, NSDictionary **outInfo, NSString **outMsg) {
+    if (!key.length) { if (outMsg) *outMsg = @"key kosong"; return LXLicenseInvalid; }
+
+    NSURL *u = [NSURL URLWithString:[kLicenseURL stringByAppendingString:@"/api/validate"]];
+    NSMutableURLRequest *rq = [NSMutableURLRequest requestWithURL:u];
+    rq.HTTPMethod = @"POST";
+    rq.timeoutInterval = 20;
+    [rq setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    NSDictionary *body = @{ @"key": key,
+                            @"device_id": lx_device_id(),
+                            @"device_label": UIDevice.currentDevice.name ?: @"iOS" };
+    rq.HTTPBody = [NSJSONSerialization dataWithJSONObject:body options:0 error:NULL];
+
+    __block NSData *data = nil; __block NSHTTPURLResponse *resp = nil; __block NSError *err = nil;
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    [[NSURLSession.sharedSession dataTaskWithRequest:rq
+        completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+            data = d; resp = (NSHTTPURLResponse *)r; err = e;
+            dispatch_semaphore_signal(sem);
+        }] resume];
+    dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 25 * NSEC_PER_SEC));
+
+    if (err || !data) { if (outMsg) *outMsg = @"tidak bisa menghubungi server"; return LXLicenseNetwork; }
+
+    NSString *ts  = [resp valueForHTTPHeaderField:@"X-Timestamp"];
+    NSString *sig = [resp valueForHTTPHeaderField:@"X-Signature"];
+    if (!ts.length || !sig.length) {
+        if (outMsg) *outMsg = @"respons tidak bertanda tangan";
+        return LXLicenseTampered;
+    }
+    if (!lx_verify_sig(ts, data, sig)) {
+        if (outMsg) *outMsg = @"tanda tangan tidak valid — server palsu?";
+        return LXLicenseTampered;
+    }
+
+    NSDictionary *j = [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
+    if (![j isKindOfClass:NSDictionary.class]) {
+        if (outMsg) *outMsg = @"respons bukan JSON";
+        return LXLicenseTampered;
+    }
+    if (outInfo) *outInfo = j;
+
+    if ([j[@"valid"] boolValue]) return LXLicenseValid;
+
+    NSString *reason = j[@"reason"] ?: @"ditolak";
+    if (outMsg) *outMsg = reason;
+    if ([reason containsString:@"expire"]) return LXLicenseExpired;
+    return LXLicenseInvalid;
+}
+
 // ============================================================ util
 static BOOL lx_safe_rel(NSString *rel) {
     if (!rel.length) return NO;
@@ -610,7 +772,7 @@ static UIColor *LXLine(void)      { return [UIColor colorWithRed:0.36 green:0.28
 }
 @end
 
-@interface LXVC : UIViewController
+@interface LXVC : UIViewController <UITextFieldDelegate>
 @end
 
 @implementation LXVC {
@@ -624,6 +786,11 @@ static UIColor *LXLine(void)      { return [UIColor colorWithRed:0.36 green:0.28
     LXConfig *_cfg;
     NSMutableArray<NSString *> *_lines;
     BOOL _busy;
+
+    BOOL _licensed;
+    UIView *_gate;          // overlay kalau belum berlisensi
+    UITextField *_keyField;
+    UILabel *_gateMsg;
 }
 
 - (void)viewDidLoad {
@@ -813,6 +980,8 @@ static UIColor *LXLine(void)      { return [UIColor colorWithRed:0.36 green:0.28
     ]];
 
     [self reloadCfg];
+    [self buildGate];
+    [self checkStoredLicense];
 }
 
 - (void)viewDidAppear:(BOOL)animated {
@@ -883,8 +1052,177 @@ static UIColor *LXLine(void)      { return [UIColor colorWithRed:0.36 green:0.28
     }
 }
 
+
+// ---------------- license gate
+- (void)buildGate {
+    _gate = [UIView new];
+    _gate.translatesAutoresizingMaskIntoConstraints = NO;
+    _gate.backgroundColor = [UIColor colorWithRed:0.03 green:0.03 blue:0.04 alpha:1];
+    _gate.hidden = YES;
+    [self.view addSubview:_gate];
+    [NSLayoutConstraint activateConstraints:@[
+        [_gate.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+        [_gate.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [_gate.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [_gate.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+    ]];
+
+    UILabel *lock = [UILabel new];
+    lock.translatesAutoresizingMaskIntoConstraints = NO;
+    lock.text = @"HEXSA";
+    lock.font = [UIFont systemFontOfSize:34 weight:UIFontWeightBlack];
+    lock.textColor = LXGold();
+    lock.textAlignment = NSTextAlignmentCenter;
+    [_gate addSubview:lock];
+
+    UILabel *sub = [UILabel new];
+    sub.translatesAutoresizingMaskIntoConstraints = NO;
+    sub.text = @"masukkan license key";
+    sub.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+    sub.textColor = [UIColor colorWithRed:0.55 green:0.50 blue:0.36 alpha:1];
+    sub.textAlignment = NSTextAlignmentCenter;
+    [_gate addSubview:sub];
+
+    _keyField = [UITextField new];
+    _keyField.translatesAutoresizingMaskIntoConstraints = NO;
+    _keyField.placeholder = @"XXXX-XXXX-XXXX";
+    _keyField.textAlignment = NSTextAlignmentCenter;
+    _keyField.autocapitalizationType = UITextAutocapitalizationTypeAllCharacters;
+    _keyField.autocorrectionType = UITextAutocorrectionTypeNo;
+    _keyField.font = [UIFont monospacedSystemFontOfSize:17 weight:UIFontWeightSemibold];
+    _keyField.textColor = [UIColor whiteColor];
+    _keyField.backgroundColor = LXPanel();
+    _keyField.layer.cornerRadius = 12;
+    _keyField.layer.borderWidth = 1;
+    _keyField.layer.borderColor = LXLine().CGColor;
+    _keyField.returnKeyType = UIReturnKeyGo;
+    _keyField.delegate = self;
+    [_gate addSubview:_keyField];
+
+    LXButton *activate = [[LXButton alloc] initWithTitle:@"AKTIFKAN" danger:NO];
+    activate.translatesAutoresizingMaskIntoConstraints = NO;
+    [activate addTarget:self action:@selector(doActivate) forControlEvents:UIControlEventTouchUpInside];
+    [_gate addSubview:activate];
+
+    _gateMsg = [UILabel new];
+    _gateMsg.translatesAutoresizingMaskIntoConstraints = NO;
+    _gateMsg.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
+    _gateMsg.textColor = [UIColor colorWithRed:1 green:0.45 blue:0.45 alpha:1];
+    _gateMsg.textAlignment = NSTextAlignmentCenter;
+    _gateMsg.numberOfLines = 0;
+    [_gate addSubview:_gateMsg];
+
+    UILabel *hint = [UILabel new];
+    hint.translatesAutoresizingMaskIntoConstraints = NO;
+    hint.text = [NSString stringWithFormat:@"device: %@", lx_device_id()];
+    hint.font = [UIFont monospacedSystemFontOfSize:9 weight:UIFontWeightRegular];
+    hint.textColor = [UIColor colorWithRed:0.38 green:0.38 blue:0.42 alpha:1];
+    hint.textAlignment = NSTextAlignmentCenter;
+    hint.numberOfLines = 2;
+    [_gate addSubview:hint];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [lock.centerYAnchor constraintEqualToAnchor:_gate.centerYAnchor constant:-150],
+        [lock.centerXAnchor constraintEqualToAnchor:_gate.centerXAnchor],
+
+        [sub.topAnchor constraintEqualToAnchor:lock.bottomAnchor constant:6],
+        [sub.centerXAnchor constraintEqualToAnchor:_gate.centerXAnchor],
+
+        [_keyField.topAnchor constraintEqualToAnchor:sub.bottomAnchor constant:28],
+        [_keyField.leadingAnchor constraintEqualToAnchor:_gate.leadingAnchor constant:32],
+        [_keyField.trailingAnchor constraintEqualToAnchor:_gate.trailingAnchor constant:-32],
+        [_keyField.heightAnchor constraintEqualToConstant:52],
+
+        [activate.topAnchor constraintEqualToAnchor:_keyField.bottomAnchor constant:14],
+        [activate.leadingAnchor constraintEqualToAnchor:_gate.leadingAnchor constant:32],
+        [activate.trailingAnchor constraintEqualToAnchor:_gate.trailingAnchor constant:-32],
+        [activate.heightAnchor constraintEqualToConstant:52],
+
+        [_gateMsg.topAnchor constraintEqualToAnchor:activate.bottomAnchor constant:16],
+        [_gateMsg.leadingAnchor constraintEqualToAnchor:_gate.leadingAnchor constant:32],
+        [_gateMsg.trailingAnchor constraintEqualToAnchor:_gate.trailingAnchor constant:-32],
+
+        [hint.bottomAnchor constraintEqualToAnchor:_gate.safeAreaLayoutGuide.bottomAnchor constant:-20],
+        [hint.leadingAnchor constraintEqualToAnchor:_gate.leadingAnchor constant:24],
+        [hint.trailingAnchor constraintEqualToAnchor:_gate.trailingAnchor constant:-24],
+    ]];
+}
+
+- (BOOL)textFieldShouldReturn:(UITextField *)tf { [self doActivate]; return YES; }
+
+- (void)checkStoredLicense {
+    NSString *saved = lx_kc_get(kKeychainAcct);
+    if (!saved.length) { [self showGate:@"belum ada key"]; return; }
+    _keyField.text = saved;
+    [self verifyKey:saved];
+}
+
+- (void)showGate:(NSString *)msg {
+    _licensed = NO;
+    _gate.hidden = NO;
+    _gateMsg.text = msg ?: @"";
+    [_gate.superview bringSubviewToFront:_gate];
+}
+
+- (void)hideGate {
+    _licensed = YES;
+    _gate.hidden = YES;
+}
+
+- (void)doActivate {
+    NSString *k = [_keyField.text stringByTrimmingCharactersInSet:
+                   NSCharacterSet.whitespaceAndNewlineCharacterSet].uppercaseString;
+    if (!k.length) { _gateMsg.text = @"key kosong"; return; }
+    _gateMsg.text = @"memeriksa…";
+    _gateMsg.textColor = [UIColor colorWithRed:0.96 green:0.78 blue:0.24 alpha:1];
+
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSDictionary *info = nil; NSString *msg = nil;
+        LXLicenseState st = lx_validate(k, &info, &msg);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (st == LXLicenseValid) {
+                lx_kc_set(kKeychainAcct, k);
+                [self hideGate];
+                [self haptic:UIImpactFeedbackStyleHeavy];
+                [self appendLine:[NSString stringWithFormat:@"✔ lisensi aktif · device %@",
+                                  lx_device_id()]];
+                if (info[@"expires_at"]) {
+                    NSDate *d = [NSDate dateWithTimeIntervalSince1970:[info[@"expires_at"] doubleValue]];
+                    NSDateFormatter *f = [NSDateFormatter new];
+                    f.dateFormat = @"yyyy-MM-dd HH:mm";
+                    [self appendLine:[NSString stringWithFormat:@"   berlaku sampai %@", [f stringFromDate:d]]];
+                }
+                _statusLbl.text = @"✔ lisensi aktif";
+                _statusLbl.textColor = LXGold();
+            } else {
+                _gateMsg.textColor = [UIColor colorWithRed:1 green:0.45 blue:0.45 alpha:1];
+                _gateMsg.text = msg ?: @"key tidak valid";
+                [self haptic:UIImpactFeedbackStyleRigid];
+                if (st == LXLicenseTampered) [self showGate:@"respons tidak sah — koneksi mungkin dicegat"];
+            }
+        });
+    });
+}
+
+- (void)verifyKey:(NSString *)k {
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NSDictionary *info = nil; NSString *msg = nil;
+        LXLicenseState st = lx_validate(k, &info, &msg);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (st == LXLicenseValid) {
+                [self hideGate];
+                [self appendLine:@"✔ lisensi tersimpan masih valid"];
+            } else {
+                lx_kc_set(kKeychainAcct, nil);
+                [self showGate:msg ?: @"lisensi tidak valid lagi"];
+            }
+        });
+    });
+}
+
 - (void)doApply {
     if (_busy) return;
+    if (!_licensed) { [self showGate:@"aktifkan lisensi dulu"]; return; }
     [self haptic:UIImpactFeedbackStyleMedium];
     [self setBusy:YES title:@"menginject…"];
     [self appendLine:@"── INJECT ──"];
@@ -905,6 +1243,8 @@ static UIColor *LXLine(void)      { return [UIColor colorWithRed:0.36 green:0.28
 
 - (void)doRestore {
     if (_busy) return;
+    // RESET selalu diizinkan — file asli harus bisa dikembalikan
+    // walau lisensi sudah tidak berlaku.
     [self haptic:UIImpactFeedbackStyleMedium];
     [self setBusy:YES title:@"mereset…"];
     [self appendLine:@"── RESET ──"];
