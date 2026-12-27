@@ -1,0 +1,17 @@
+{
+  "loader_name": "LOADERX",
+  "targets": [
+    {
+      "id": "contoh",
+      "display": "CONTOH TARGET",
+      "bundle": "com.contoh.app",
+      "files": [
+        {
+          "rel": "Documents/Contoh/Saved/LuaSource/mod.lua",
+          "payload": "mod.lua",
+          "sha256": ""
+        }
+      ]
+    }
+  ]
+}
