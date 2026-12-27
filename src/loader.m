@@ -1307,7 +1307,6 @@ static void lx_heartbeat_async(NSString *key, void (^done)(BOOL ok, NSString *re
         _gameName.text = t.display;
     }
     [self setProgress:0 text:@"IDLE"];
-    [self checkStoredLicense];
 }
 
 - (void)setProgress:(CGFloat)p text:(NSString *)txt {
