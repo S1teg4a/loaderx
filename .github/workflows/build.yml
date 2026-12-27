@@ -26,7 +26,7 @@ jobs:
             -isysroot "$SDK" \
             -miphoneos-version-min=15.0 \
             -fobjc-arc -O2 \
-            -framework Foundation -framework UIKit -framework CoreGraphics \
+            -framework Foundation -framework UIKit -framework CoreGraphics -framework Security \
             -Wl,-undefined,dynamic_lookup \
             -o build/LoaderX \
             src/app.m src/loader.m
