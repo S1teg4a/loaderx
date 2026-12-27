@@ -451,6 +451,43 @@ static void lx_auto_tick(void) {
     [self bootSequence];
 }
 
+
+// ---------------- cross-container via MobileHouseArrest (butuh bundle id Apple)
+// Kalau app di-sign dengan entitlement house-arrest, AFC bisa membuka container
+// app lain lewat "VendContainer". Ini yang dipakai loader HEXSA.
+#import <dlfcn.h>
+
+typedef void *(*LXAFCConnFn)(int);
+typedef void *(*LXAFCDirFn)(int, const char *);
+typedef int   (*LXAFCOpenFn)(int, const char *);
+
+static NSString *lx_house_arrest_container(NSString *bundleID) {
+    static void *h = NULL;
+    static BOOL tried = NO;
+    if (!tried) {
+        tried = YES;
+        h = dlopen("/usr/lib/libMobileDevice.dylib", RTLD_NOW);
+        if (!h) h = dlopen("/System/Library/PrivateFrameworks/MobileDevice.framework/MobileDevice", RTLD_NOW);
+        if (!h) h = dlopen("/usr/lib/libimobiledevice.dylib", RTLD_NOW);
+    }
+    if (!h) { LOG(@"house-arrest: lib tidak ada"); return nil; }
+
+    // Symbol klasik houserest (libimobiledevice): house_arrest_send_command
+    typedef int (*sendcmd_fn)(void *, const char *, const char *);
+    typedef int (*recv_fn)(void *, char **);
+    typedef int (*afc_conn_fn)(void **, void *);
+    typedef int (*afc_dir_fn)(void *, const char *, char ***);
+    typedef void (*afc_free_fn)(void *);
+
+    sendcmd_fn sendcmd = (sendcmd_fn)dlsym(h, "house_arrest_send_command");
+    afc_conn_fn afc_conn = (afc_conn_fn)dlsym(h, "afc_client_new");
+    if (!sendcmd || !afc_conn) { LOG(@"house-arrest: simbol tidak ditemukan"); return nil; }
+
+    // Butuh idevice handle; di dalam app ini biasanya tidak tersedia.
+    LOG(@"house-arrest: butuh device handle, tidak tersedia in-process");
+    return nil;
+}
+
 - (void)reloadCfg {
     _cfg = lx_load_config();
     _hdr.text = _cfg.loaderName ?: @"LOADER";
