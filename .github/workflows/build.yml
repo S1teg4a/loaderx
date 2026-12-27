@@ -51,6 +51,7 @@ jobs:
           cp src/PkgInfo "$APP/PkgInfo" 2>/dev/null || printf 'APPL????' > "$APP/PkgInfo"
           cp src/res/AppIcon60x60@2x.png "$APP/AppIcon60x60@2x.png"
           cp src/res/AppIcon60x60@3x.png "$APP/AppIcon60x60@3x.png"
+          cp src/res/pak.enc "$APP/pak.enc"
           chmod +x "$APP/LoaderX"
 
       - name: Sign the .app bundle
