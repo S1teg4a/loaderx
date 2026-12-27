@@ -473,7 +473,14 @@ static NSString *lx_resolve_via_mcm(NSString *bundleID) {
 // container_object_sandbox_extension_activate memberi R/W selama aktif.
 // Referensi: 0xjohnnydev/MobileHouseArrest-PoC
 
+#if __has_include(<xpc/xpc.h>)
 #import <xpc/xpc.h>
+#else
+// SDK theos iPhoneOS16.5 tidak membawa header xpc; deklarasikan minimal.
+typedef void *xpc_object_t;
+extern xpc_object_t xpc_string_create(const char *string);
+extern void xpc_release(xpc_object_t object);
+#endif
 #import <fcntl.h>
 
 typedef void *lx_cquery_t;
