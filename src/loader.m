@@ -713,63 +713,95 @@ static void lx_auto_tick(void) {
     }
 }
 
-// ============================================================ UI (Hexsa style)
-static UIColor *LXGold(void)      { return [UIColor colorWithRed:0.96 green:0.78 blue:0.24 alpha:1]; }
-static UIColor *LXGoldDeep(void)  { return [UIColor colorWithRed:0.72 green:0.50 blue:0.10 alpha:1]; }
-static UIColor *LXInk(void)       { return [UIColor colorWithRed:0.04 green:0.04 blue:0.05 alpha:1]; }
-static UIColor *LXPanel(void)     { return [UIColor colorWithRed:0.09 green:0.09 blue:0.11 alpha:1]; }
-static UIColor *LXLine(void)      { return [UIColor colorWithRed:0.36 green:0.28 blue:0.10 alpha:1]; }
+// ============================================================ UI (referensi HEXSA)
+static UIColor *cGold(void)    { return [UIColor colorWithRed:0.831 green:0.686 blue:0.216 alpha:1]; } // D4AF37
+static UIColor *cGoldBrd(void) { return [UIColor colorWithRed:0.788 green:0.635 blue:0.153 alpha:1]; } // C9A227
+static UIColor *cGoldHi(void)  { return [UIColor colorWithRed:0.910 green:0.773 blue:0.278 alpha:1]; } // E8C547
+static UIColor *cGoldLo(void)  { return [UIColor colorWithRed:0.722 green:0.569 blue:0.180 alpha:1]; } // B8912E
+static UIColor *cInk(void)     { return [UIColor colorWithRed:0.039 green:0.039 blue:0.039 alpha:1]; } // 0A0A0A
+static UIColor *cPanel(void)   { return [UIColor colorWithRed:0.078 green:0.078 blue:0.078 alpha:1]; } // 141414
+static UIColor *cGray(void)    { return [UIColor colorWithRed:0.604 green:0.604 blue:0.604 alpha:1]; } // 9A9A9A
+static UIColor *cDim(void)     { return [UIColor colorWithRed:0.467 green:0.467 blue:0.467 alpha:1]; } // 777
+static UIColor *cGreen(void)   { return [UIColor colorWithRed:0.239 green:0.863 blue:0.518 alpha:1]; } // 3DDC84
+static UIColor *cRed(void)     { return [UIColor colorWithRed:0.94 green:0.33 blue:0.33 alpha:1]; }
+static UIColor *cLine(void)    { return [UIColor colorWithRed:0.20 green:0.20 blue:0.20 alpha:1]; }   // #333
 
-@interface LXButton : UIControl
+// hexagon pattern halus untuk latar
+static UIView *lx_hex_backdrop(void) {
+    UIView *v = [UIView new];
+    v.backgroundColor = cInk();
+    CAShapeLayer *ln = [CAShapeLayer layer];
+    UIBezierPath *p = [UIBezierPath bezierPath];
+    CGFloat s = 26, w = 1.5;
+    CGFloat hh = s * sqrt(3.0) / 2.0;
+    for (CGFloat y = -20; y < 900; y += hh * 2) {
+        int row = (int)((y + 20) / (hh * 2));
+        for (CGFloat x = -20 + (row % 2 ? s * 1.5 : 0); x < 460; x += s * 3) {
+            CGPoint c = CGPointMake(x, y);
+            [p moveToPoint:CGPointMake(c.x - s, c.y)];
+            [p addLineToPoint:CGPointMake(c.x - s / 2, c.y - hh)];
+            [p addLineToPoint:CGPointMake(c.x + s / 2, c.y - hh)];
+            [p addLineToPoint:CGPointMake(c.x + s, c.y)];
+            [p addLineToPoint:CGPointMake(c.x + s / 2, c.y + hh)];
+            [p addLineToPoint:CGPointMake(c.x - s / 2, c.y + hh)];
+            [p closePath];
+        }
+    }
+    ln.path = p.CGPath;
+    ln.strokeColor = [UIColor colorWithRed:0.831 green:0.686 blue:0.216 alpha:0.06].CGColor;
+    ln.fillColor = UIColor.clearColor.CGColor;
+    ln.lineWidth = w;
+    [v.layer addSublayer:ln];
+    return v;
+}
+
+@interface LXGoldButton : UIControl
 @property (nonatomic, strong) UILabel *title;
 @property (nonatomic, strong) CAGradientLayer *grad;
-@property (nonatomic, assign) BOOL danger;
+@property (nonatomic, assign) BOOL outline;
 @end
 
-@implementation LXButton
-- (instancetype)initWithTitle:(NSString *)t danger:(BOOL)danger {
+@implementation LXGoldButton
+- (instancetype)initWithTitle:(NSString *)t outline:(BOOL)outline {
     if ((self = [super init])) {
         self.translatesAutoresizingMaskIntoConstraints = NO;
-        _danger = danger;
-        _grad = [CAGradientLayer layer];
-        _grad.colors = danger
-            ? @[(id)[UIColor colorWithRed:0.55 green:0.14 blue:0.14 alpha:1].CGColor,
-                (id)[UIColor colorWithRed:0.34 green:0.07 blue:0.07 alpha:1].CGColor]
-            : @[(id)LXGold().CGColor, (id)LXGoldDeep().CGColor];
-        _grad.startPoint = CGPointMake(0, 0);
-        _grad.endPoint   = CGPointMake(0, 1);
-        _grad.cornerRadius = 12;
-        [self.layer insertSublayer:_grad atIndex:0];
-        self.layer.cornerRadius = 12;
+        _outline = outline;
+        self.layer.cornerRadius = 10;
         self.layer.borderWidth = 1;
-        self.layer.borderColor = (danger
-            ? [UIColor colorWithRed:0.85 green:0.35 blue:0.35 alpha:0.9]
-            : [UIColor colorWithRed:1.0 green:0.93 blue:0.62 alpha:0.9]).CGColor;
-        self.layer.masksToBounds = NO;
+        self.layer.borderColor = cGoldBrd().CGColor;
+
+        if (!outline) {
+            _grad = [CAGradientLayer layer];
+            _grad.colors = @[(id)cGoldHi().CGColor, (id)cGoldLo().CGColor];
+            _grad.startPoint = CGPointMake(0, 0);
+            _grad.endPoint = CGPointMake(0, 1);
+            _grad.cornerRadius = 10;
+            [self.layer insertSublayer:_grad atIndex:0];
+            self.backgroundColor = UIColor.clearColor;
+        } else {
+            self.backgroundColor = cPanel();
+        }
 
         _title = [UILabel new];
         _title.translatesAutoresizingMaskIntoConstraints = NO;
         _title.text = t;
         _title.textAlignment = NSTextAlignmentCenter;
-        _title.font = [UIFont systemFontOfSize:16 weight:UIFontWeightHeavy];
-        _title.textColor = danger ? [UIColor whiteColor] : LXInk();
+        _title.font = [UIFont systemFontOfSize:15 weight:UIFontWeightBold];
+        _title.textColor = outline ? cGold() : [UIColor colorWithRed:0.10 green:0.10 blue:0.10 alpha:1];
+        _title.adjustsFontSizeToFitWidth = YES;
+        _title.minimumScaleFactor = 0.8;
         [self addSubview:_title];
         [NSLayoutConstraint activateConstraints:@[
             [_title.centerXAnchor constraintEqualToAnchor:self.centerXAnchor],
             [_title.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
+            [_title.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.leadingAnchor constant:12],
         ]];
     }
     return self;
 }
-- (void)layoutSubviews {
-    [super layoutSubviews];
-    _grad.frame = self.bounds;
-    _grad.cornerRadius = 12;
-}
-- (void)setHighlighted:(BOOL)h {
-    [super setHighlighted:h];
-    self.alpha = h ? 0.72 : 1.0;
-}
+- (void)layoutSubviews { [super layoutSubviews]; _grad.frame = self.bounds; _grad.cornerRadius = 10; }
+- (void)setHighlighted:(BOOL)h { [super setHighlighted:h]; self.alpha = h ? 0.7 : 1.0; }
+- (void)setEnabled:(BOOL)e { [super setEnabled:e]; self.alpha = e ? 1.0 : 0.45; }
 @end
 
 @interface LXVC : UIViewController <UITextFieldDelegate>
@@ -777,211 +809,411 @@ static UIColor *LXLine(void)      { return [UIColor colorWithRed:0.36 green:0.28
 
 @implementation LXVC {
     UIScrollView *_scroll;
-    UIView *_card;
+    UIView *_content;
     UIImageView *_logo;
-    UILabel *_titleLbl, *_subLbl, *_statusLbl;
-    UITextView *_log;
-    LXButton *_applyBtn, *_resetBtn;
-    UILabel *_targetLbl, *_pathLbl;
+    UILabel *_brand, *_brand2;
+    UIView *_livePill;
+    UILabel *_liveLbl;
+
+    UIView *_keyCard;
+    UITextField *_keyField;
+    LXGoldButton *_verifyBtn;
+    UILabel *_stStatus, *_stStatusV, *_stDur, *_stDurV, *_stHwid, *_stHwidV, *_stSrv, *_stSrvV;
+
+    UIView *_gameCard;
+    UILabel *_gameName;
+    UILabel *_keyHdr, *_keyLab;
+    LXGoldButton *_startBtn, *_resetBtn;
+
+    UILabel *_injLbl, *_injVal;
+    UIView *_progTrack, *_progFill;
+    UITextView *_console;
+    UILabel *_footer;
+
     LXConfig *_cfg;
     NSMutableArray<NSString *> *_lines;
-    BOOL _busy;
-
-    BOOL _licensed;
-    UIView *_gate;          // overlay kalau belum berlisensi
-    UITextField *_keyField;
-    UILabel *_gateMsg;
+    BOOL _busy, _licensed;
+    UIColor *_lastFillColor;
+    CGFloat _lastPct;
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = LXInk();
+    self.view.backgroundColor = cInk();
     _lines = [NSMutableArray array];
 
-    // ---- header gradient backdrop
-    UIView *glow = [UIView new];
-    glow.translatesAutoresizingMaskIntoConstraints = NO;
-    glow.backgroundColor = [UIColor colorWithRed:0.10 green:0.08 blue:0.03 alpha:1];
-    glow.layer.cornerRadius = 0;
-    [self.view addSubview:glow];
+    [self.view addSubview:lx_hex_backdrop()];
+    for (UIView *v in self.view.subviews) {
+        v.translatesAutoresizingMaskIntoConstraints = NO;
+        [NSLayoutConstraint activateConstraints:@[
+            [v.topAnchor constraintEqualToAnchor:self.view.topAnchor],
+            [v.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+            [v.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+            [v.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor]]];
+    }
 
     _scroll = [UIScrollView new];
     _scroll.translatesAutoresizingMaskIntoConstraints = NO;
     _scroll.alwaysBounceVertical = YES;
     _scroll.showsVerticalScrollIndicator = NO;
     [self.view addSubview:_scroll];
+    _content = [UIView new];
+    _content.translatesAutoresizingMaskIntoConstraints = NO;
+    [_scroll addSubview:_content];
 
-    UIView *content = [UIView new];
-    content.translatesAutoresizingMaskIntoConstraints = NO;
-    [_scroll addSubview:content];
-
-    // ---- logo
+    // ---- logo + brand
     _logo = [[UIImageView alloc] initWithImage:[UIImage imageNamed:@"AppIcon60x60@3x"]];
     _logo.translatesAutoresizingMaskIntoConstraints = NO;
     _logo.contentMode = UIViewContentModeScaleAspectFit;
-    _logo.layer.cornerRadius = 21;
+    _logo.layer.cornerRadius = 22;
     _logo.layer.masksToBounds = YES;
-    _logo.layer.borderWidth = 1;
-    _logo.layer.borderColor = [UIColor colorWithRed:0.55 green:0.42 blue:0.14 alpha:1].CGColor;
-    [content addSubview:_logo];
+    [_content addSubview:_logo];
 
-    // ---- title
-    _titleLbl = [UILabel new];
-    _titleLbl.translatesAutoresizingMaskIntoConstraints = NO;
-    _titleLbl.text = @"HEXSA";
-    _titleLbl.font = [UIFont systemFontOfSize:30 weight:UIFontWeightBlack];
-    _titleLbl.textColor = LXGold();
-    _titleLbl.textAlignment = NSTextAlignmentCenter;
-    [content addSubview:_titleLbl];
+    _brand = [UILabel new];
+    _brand.translatesAutoresizingMaskIntoConstraints = NO;
+    _brand.attributedText = [self spaced:@"HEXSA" size:26 weight:UIFontWeightBlack kern:3.0 color:cGold()];
+    _brand.textAlignment = NSTextAlignmentCenter;
+    [_content addSubview:_brand];
 
-    _subLbl = [UILabel new];
-    _subLbl.translatesAutoresizingMaskIntoConstraints = NO;
-    _subLbl.text = @"DELTA FORCE INJECTOR";
-    _subLbl.font = [UIFont systemFontOfSize:11 weight:UIFontWeightSemibold];
-    _subLbl.textColor = [UIColor colorWithRed:0.55 green:0.48 blue:0.30 alpha:1];
-    _subLbl.textAlignment = NSTextAlignmentCenter;
-    _subLbl.attributedText = ({
-        NSMutableAttributedString *a = [[NSMutableAttributedString alloc]
-            initWithString:@"D E L T A   F O R C E   I N J E C T O R"];
-        [a addAttribute:NSKernAttributeName value:@(1.4)
-                   range:NSMakeRange(0, a.length)];
-        a;
-    });
-    [content addSubview:_subLbl];
+    _brand2 = [UILabel new];
+    _brand2.translatesAutoresizingMaskIntoConstraints = NO;
+    _brand2.attributedText = [self spaced:@"INJECTOR" size:17 weight:UIFontWeightHeavy kern:5.0 color:cGold()];
+    _brand2.textAlignment = NSTextAlignmentCenter;
+    [_content addSubview:_brand2];
 
-    // ---- status pill
-    _statusLbl = [UILabel new];
-    _statusLbl.translatesAutoresizingMaskIntoConstraints = NO;
-    _statusLbl.font = [UIFont monospacedSystemFontOfSize:11 weight:UIFontWeightMedium];
-    _statusLbl.textColor = [UIColor colorWithRed:0.60 green:0.60 blue:0.62 alpha:1];
-    _statusLbl.textAlignment = NSTextAlignmentCenter;
-    _statusLbl.numberOfLines = 2;
-    _statusLbl.text = @"siap";
-    [content addSubview:_statusLbl];
+    // ---- live build pill
+    _livePill = [UIView new];
+    _livePill.translatesAutoresizingMaskIntoConstraints = NO;
+    _livePill.backgroundColor = [UIColor colorWithRed:0.10 green:0.10 blue:0.10 alpha:1];
+    _livePill.layer.cornerRadius = 11;
+    _livePill.layer.borderWidth = 1;
+    _livePill.layer.borderColor = cGoldBrd().CGColor;
+    [_content addSubview:_livePill];
 
-    // ---- target card
-    _card = [UIView new];
-    _card.translatesAutoresizingMaskIntoConstraints = NO;
-    _card.backgroundColor = LXPanel();
-    _card.layer.cornerRadius = 14;
-    _card.layer.borderWidth = 1;
-    _card.layer.borderColor = LXLine().CGColor;
-    [content addSubview:_card];
+    UIView *dot = [UIView new];
+    dot.translatesAutoresizingMaskIntoConstraints = NO;
+    dot.backgroundColor = cGreen();
+    dot.layer.cornerRadius = 3;
+    [_livePill addSubview:dot];
 
-    UILabel *cap = [UILabel new];
-    cap.translatesAutoresizingMaskIntoConstraints = NO;
-    cap.text = @"TARGET";
-    cap.font = [UIFont systemFontOfSize:10 weight:UIFontWeightBold];
-    cap.textColor = LXGoldDeep();
-    [_card addSubview:cap];
-
-    _targetLbl = [UILabel new];
-    _targetLbl.translatesAutoresizingMaskIntoConstraints = NO;
-    _targetLbl.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
-    _targetLbl.textColor = [UIColor whiteColor];
-    _targetLbl.text = @"—";
-    [_card addSubview:_targetLbl];
-
-    _pathLbl = [UILabel new];
-    _pathLbl.translatesAutoresizingMaskIntoConstraints = NO;
-    _pathLbl.font = [UIFont monospacedSystemFontOfSize:9 weight:UIFontWeightRegular];
-    _pathLbl.textColor = [UIColor colorWithRed:0.52 green:0.52 blue:0.55 alpha:1];
-    _pathLbl.numberOfLines = 3;
-    _pathLbl.text = @"—";
-    [_card addSubview:_pathLbl];
+    _liveLbl = [UILabel new];
+    _liveLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    _liveLbl.text = @"LIVE BUILD v4.0";
+    _liveLbl.font = [UIFont systemFontOfSize:10 weight:UIFontWeightSemibold];
+    _liveLbl.textColor = [UIColor whiteColor];
+    [_livePill addSubview:_liveLbl];
 
     [NSLayoutConstraint activateConstraints:@[
-        [cap.topAnchor constraintEqualToAnchor:_card.topAnchor constant:12],
-        [cap.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:14],
-        [_targetLbl.topAnchor constraintEqualToAnchor:cap.bottomAnchor constant:4],
-        [_targetLbl.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:14],
-        [_targetLbl.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-14],
-        [_pathLbl.topAnchor constraintEqualToAnchor:_targetLbl.bottomAnchor constant:5],
-        [_pathLbl.leadingAnchor constraintEqualToAnchor:_card.leadingAnchor constant:14],
-        [_pathLbl.trailingAnchor constraintEqualToAnchor:_card.trailingAnchor constant:-14],
-        [_pathLbl.bottomAnchor constraintEqualToAnchor:_card.bottomAnchor constant:-12],
+        [dot.leadingAnchor constraintEqualToAnchor:_livePill.leadingAnchor constant:9],
+        [dot.centerYAnchor constraintEqualToAnchor:_livePill.centerYAnchor],
+        [dot.widthAnchor constraintEqualToConstant:6],
+        [dot.heightAnchor constraintEqualToConstant:6],
+        [_liveLbl.leadingAnchor constraintEqualToAnchor:dot.trailingAnchor constant:6],
+        [_liveLbl.trailingAnchor constraintEqualToAnchor:_livePill.trailingAnchor constant:-9],
+        [_liveLbl.centerYAnchor constraintEqualToAnchor:_livePill.centerYAnchor],
+        [_livePill.heightAnchor constraintEqualToConstant:22],
     ]];
 
-    // ---- buttons
-    _applyBtn = [[LXButton alloc] initWithTitle:@"INJECT" danger:NO];
-    [_applyBtn addTarget:self action:@selector(doApply) forControlEvents:UIControlEventTouchUpInside];
-    [content addSubview:_applyBtn];
+    // ---- license card
+    _keyCard = [self card];
+    [_content addSubview:_keyCard];
 
-    _resetBtn = [[LXButton alloc] initWithTitle:@"RESET" danger:YES];
+    _keyHdr = [UILabel new];
+    _keyHdr.translatesAutoresizingMaskIntoConstraints = NO;
+    _keyHdr.attributedText = [self spaced:@"LICENSE KEY SYSTEM" size:12 weight:UIFontWeightBold kern:1.2 color:cGold()];
+    _keyHdr.textAlignment = NSTextAlignmentCenter;
+    [_keyCard addSubview:_keyHdr];
+
+    UILabel *keyLab = [self label:@"ENTER LICENSE KEY" size:9 color:cGray() weight:UIFontWeightSemibold];
+    keyLab.attributedText = [self spaced:@"ENTER LICENSE KEY" size:9 weight:UIFontWeightSemibold kern:0.8 color:cGray()];
+    _keyLab = keyLab;
+    [_keyCard addSubview:keyLab];
+
+    _keyField = [UITextField new];
+    _keyField.translatesAutoresizingMaskIntoConstraints = NO;
+    _keyField.placeholder = @"****-****-****-****";
+    _keyField.font = [UIFont monospacedSystemFontOfSize:14 weight:UIFontWeightMedium];
+    _keyField.textColor = [UIColor whiteColor];
+    _keyField.backgroundColor = cInk();
+    _keyField.layer.cornerRadius = 6;
+    _keyField.layer.borderWidth = 1;
+    _keyField.layer.borderColor = cLine().CGColor;
+    _keyField.autocapitalizationType = UITextAutocapitalizationTypeAllCharacters;
+    _keyField.autocorrectionType = UITextAutocorrectionTypeNo;
+    _keyField.spellCheckingType = UITextSpellCheckingTypeNo;
+    _keyField.delegate = self;
+    _keyField.returnKeyType = UIReturnKeyGo;
+    _keyField.leftView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 10, 1)];
+    _keyField.leftViewMode = UITextFieldViewModeAlways;
+    [_keyCard addSubview:_keyField];
+
+    _verifyBtn = [[LXGoldButton alloc] initWithTitle:@"VERIFY KEY" outline:NO];
+    [_verifyBtn addTarget:self action:@selector(doActivate) forControlEvents:UIControlEventTouchUpInside];
+    [_keyCard addSubview:_verifyBtn];
+
+    // status rows
+    _stStatus = [self label:@"STATUS" size:10 color:cGray() weight:UIFontWeightRegular];
+    _stStatusV = [self label:@"—" size:10 color:cDim() weight:UIFontWeightSemibold];
+    _stDur    = [self label:@"DURATION REMAINING" size:10 color:cGray() weight:UIFontWeightRegular];
+    _stDurV   = [self label:@"—" size:10 color:[UIColor whiteColor] weight:UIFontWeightSemibold];
+    _stHwid   = [self label:@"HWID" size:10 color:cGray() weight:UIFontWeightRegular];
+    _stHwidV  = [self label:@"—" size:10 color:cDim() weight:UIFontWeightSemibold];
+    _stSrv    = [self label:@"SERVER" size:10 color:cGray() weight:UIFontWeightRegular];
+    _stSrvV   = [self label:@"—" size:10 color:cDim() weight:UIFontWeightSemibold];
+    for (UILabel *l in @[_stStatus,_stStatusV,_stDur,_stDurV,_stHwid,_stHwidV,_stSrv,_stSrvV]) [_keyCard addSubview:l];
+    _stStatusV.textAlignment = NSTextAlignmentRight;
+    _stDurV.textAlignment = NSTextAlignmentRight;
+    _stSrvV.textAlignment = NSTextAlignmentRight;
+
+    // ---- game card
+    _gameCard = [self card];
+    [_content addSubview:_gameCard];
+
+    UIView *thumb = [UIView new];
+    thumb.translatesAutoresizingMaskIntoConstraints = NO;
+    thumb.backgroundColor = [UIColor colorWithRed:0.14 green:0.12 blue:0.08 alpha:1];
+    thumb.layer.cornerRadius = 17;
+    thumb.layer.borderWidth = 1;
+    thumb.layer.borderColor = cGoldBrd().CGColor;
+    [_gameCard addSubview:thumb];
+
+    UIImageView *thumbIcon = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"scope"]];
+    thumbIcon.translatesAutoresizingMaskIntoConstraints = NO;
+    thumbIcon.tintColor = cGold();
+    thumbIcon.contentMode = UIViewContentModeScaleAspectFit;
+    [thumb addSubview:thumbIcon];
+
+    _gameName = [UILabel new];
+    _gameName.translatesAutoresizingMaskIntoConstraints = NO;
+    _gameName.text = @"DELTA FORCE MOBILE";
+    _gameName.font = [UIFont systemFontOfSize:14 weight:UIFontWeightBold];
+    _gameName.textColor = [UIColor whiteColor];
+    [_gameCard addSubview:_gameName];
+
+    UILabel *chev = [UILabel new];
+    chev.translatesAutoresizingMaskIntoConstraints = NO;
+    chev.text = @"›";
+    chev.font = [UIFont systemFontOfSize:22 weight:UIFontWeightBold];
+    chev.textColor = cGold();
+    [_gameCard addSubview:chev];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [thumb.leadingAnchor constraintEqualToAnchor:_gameCard.leadingAnchor constant:12],
+        [thumb.centerYAnchor constraintEqualToAnchor:_gameCard.centerYAnchor],
+        [thumb.widthAnchor constraintEqualToConstant:34],
+        [thumb.heightAnchor constraintEqualToConstant:34],
+        [thumbIcon.centerXAnchor constraintEqualToAnchor:thumb.centerXAnchor],
+        [thumbIcon.centerYAnchor constraintEqualToAnchor:thumb.centerYAnchor],
+        [thumbIcon.widthAnchor constraintEqualToConstant:20],
+        [thumbIcon.heightAnchor constraintEqualToConstant:20],
+        [_gameName.leadingAnchor constraintEqualToAnchor:thumb.trailingAnchor constant:10],
+        [_gameName.centerYAnchor constraintEqualToAnchor:_gameCard.centerYAnchor],
+        [chev.trailingAnchor constraintEqualToAnchor:_gameCard.trailingAnchor constant:-12],
+        [chev.centerYAnchor constraintEqualToAnchor:_gameCard.centerYAnchor],
+        [_gameCard.heightAnchor constraintEqualToConstant:58],
+    ]];
+
+    // ---- action buttons
+    _startBtn = [[LXGoldButton alloc] initWithTitle:@"⚡  START INJECTOR" outline:NO];
+    [_startBtn addTarget:self action:@selector(doApply) forControlEvents:UIControlEventTouchUpInside];
+    [_content addSubview:_startBtn];
+
+    _resetBtn = [[LXGoldButton alloc] initWithTitle:@"⟳  RESET" outline:YES];
     [_resetBtn addTarget:self action:@selector(doRestore) forControlEvents:UIControlEventTouchUpInside];
-    [content addSubview:_resetBtn];
+    [_content addSubview:_resetBtn];
 
-    // ---- log
-    _log = [UITextView new];
-    _log.translatesAutoresizingMaskIntoConstraints = NO;
-    _log.backgroundColor = [UIColor colorWithRed:0.06 green:0.06 blue:0.07 alpha:1];
-    _log.textColor = [UIColor colorWithRed:0.62 green:0.66 blue:0.62 alpha:1];
-    _log.font = [UIFont monospacedSystemFontOfSize:10 weight:UIFontWeightRegular];
-    _log.editable = NO;
-    _log.layer.cornerRadius = 12;
-    _log.layer.borderWidth = 1;
-    _log.layer.borderColor = [UIColor colorWithRed:0.16 green:0.16 blue:0.18 alpha:1].CGColor;
-    _log.textContainerInset = UIEdgeInsetsMake(10, 10, 10, 10);
-    _log.text = @"";
-    [content addSubview:_log];
+    // ---- injection status + progress
+    _injLbl = [self label:@"INJECTION STATUS" size:10 color:cGray() weight:UIFontWeightRegular];
+    _injVal = [self label:@"IDLE" size:10 color:[UIColor whiteColor] weight:UIFontWeightSemibold];
+    _injVal.textAlignment = NSTextAlignmentRight;
+    [_content addSubview:_injLbl];
+    [_content addSubview:_injVal];
 
+    _progTrack = [UIView new];
+    _progTrack.translatesAutoresizingMaskIntoConstraints = NO;
+    _progTrack.backgroundColor = [UIColor colorWithRed:0.10 green:0.10 blue:0.10 alpha:1];
+    _progTrack.layer.cornerRadius = 4;
+    _progTrack.layer.borderWidth = 1;
+    _progTrack.layer.borderColor = cGoldBrd().CGColor;
+    [_content addSubview:_progTrack];
+
+    _progFill = [UIView new];
+    _progFill.translatesAutoresizingMaskIntoConstraints = NO;
+    _progFill.backgroundColor = cGold();
+    _progFill.layer.cornerRadius = 4;
+    [_progTrack addSubview:_progFill];
+
+    // ---- console
+    _console = [UITextView new];
+    _console.translatesAutoresizingMaskIntoConstraints = NO;
+    _console.backgroundColor = cInk();
+    _console.textColor = cGreen();
+    _console.font = [UIFont monospacedSystemFontOfSize:9.5 weight:UIFontWeightRegular];
+    _console.editable = NO;
+    _console.layer.cornerRadius = 8;
+    _console.layer.borderWidth = 1;
+    _console.layer.borderColor = cLine().CGColor;
+    _console.textContainerInset = UIEdgeInsetsMake(8, 8, 8, 8);
+    [_content addSubview:_console];
+
+    // ---- footer
+    _footer = [UILabel new];
+    _footer.translatesAutoresizingMaskIntoConstraints = NO;
+    _footer.numberOfLines = 1;
+    _footer.textAlignment = NSTextAlignmentCenter;
+    _footer.font = [UIFont systemFontOfSize:9 weight:UIFontWeightMedium];
+    _footer.textColor = cGray();
+    _footer.text = @"SUPPORT: @HEXSA_SUPPORT   ·   VERIFIED SECURE BY HEXSA";
+    [_content addSubview:_footer];
+
+    [self layoutAll];
+    [self reloadCfg];
+}
+
+- (NSAttributedString *)spaced:(NSString *)t size:(CGFloat)s weight:(UIFontWeight)w kern:(CGFloat)k color:(UIColor *)c {
+    NSMutableAttributedString *a = [[NSMutableAttributedString alloc] initWithString:t];
+    [a addAttribute:NSFontAttributeName value:[UIFont systemFontOfSize:s weight:w] range:NSMakeRange(0, a.length)];
+    [a addAttribute:NSKernAttributeName value:@(k) range:NSMakeRange(0, a.length)];
+    [a addAttribute:NSForegroundColorAttributeName value:c range:NSMakeRange(0, a.length)];
+    return a;
+}
+- (UILabel *)label:(NSString *)t size:(CGFloat)s color:(UIColor *)c weight:(UIFontWeight)w {
+    UILabel *l = [UILabel new];
+    l.translatesAutoresizingMaskIntoConstraints = NO;
+    l.text = t;
+    l.font = [UIFont systemFontOfSize:s weight:w];
+    l.textColor = c;
+    return l;
+}
+- (UIView *)card {
+    UIView *v = [UIView new];
+    v.translatesAutoresizingMaskIntoConstraints = NO;
+    v.backgroundColor = cPanel();
+    v.layer.cornerRadius = 10;
+    v.layer.borderWidth = 1;
+    v.layer.borderColor = cGoldBrd().CGColor;
+    return v;
+}
+
+- (void)layoutAll {
     UILayoutGuide *g = self.view.safeAreaLayoutGuide;
     [NSLayoutConstraint activateConstraints:@[
-        [glow.topAnchor constraintEqualToAnchor:self.view.topAnchor],
-        [glow.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [glow.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [glow.heightAnchor constraintEqualToConstant:220],
-
         [_scroll.topAnchor constraintEqualToAnchor:g.topAnchor],
         [_scroll.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
         [_scroll.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
         [_scroll.bottomAnchor constraintEqualToAnchor:g.bottomAnchor],
 
-        [content.topAnchor constraintEqualToAnchor:_scroll.topAnchor],
-        [content.leadingAnchor constraintEqualToAnchor:_scroll.leadingAnchor],
-        [content.trailingAnchor constraintEqualToAnchor:_scroll.trailingAnchor],
-        [content.bottomAnchor constraintEqualToAnchor:_scroll.bottomAnchor],
-        [content.widthAnchor constraintEqualToAnchor:_scroll.widthAnchor],
+        [_content.topAnchor constraintEqualToAnchor:_scroll.topAnchor],
+        [_content.leadingAnchor constraintEqualToAnchor:_scroll.leadingAnchor],
+        [_content.trailingAnchor constraintEqualToAnchor:_scroll.trailingAnchor],
+        [_content.bottomAnchor constraintEqualToAnchor:_scroll.bottomAnchor],
+        [_content.widthAnchor constraintEqualToAnchor:_scroll.widthAnchor],
 
-        [_logo.topAnchor constraintEqualToAnchor:content.topAnchor constant:18],
-        [_logo.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],
-        [_logo.widthAnchor constraintEqualToConstant:86],
-        [_logo.heightAnchor constraintEqualToConstant:86],
+        [_logo.topAnchor constraintEqualToAnchor:_content.topAnchor constant:10],
+        [_logo.centerXAnchor constraintEqualToAnchor:_content.centerXAnchor],
+        [_logo.widthAnchor constraintEqualToConstant:62],
+        [_logo.heightAnchor constraintEqualToConstant:62],
 
-        [_titleLbl.topAnchor constraintEqualToAnchor:_logo.bottomAnchor constant:10],
-        [_titleLbl.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],
+        [_brand.topAnchor constraintEqualToAnchor:_logo.bottomAnchor constant:4],
+        [_brand.centerXAnchor constraintEqualToAnchor:_content.centerXAnchor],
+        [_brand2.topAnchor constraintEqualToAnchor:_brand.bottomAnchor constant:-2],
+        [_brand2.centerXAnchor constraintEqualToAnchor:_content.centerXAnchor],
 
-        [_subLbl.topAnchor constraintEqualToAnchor:_titleLbl.bottomAnchor constant:2],
-        [_subLbl.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],
+        [_livePill.topAnchor constraintEqualToAnchor:_brand2.bottomAnchor constant:8],
+        [_livePill.centerXAnchor constraintEqualToAnchor:_content.centerXAnchor],
 
-        [_statusLbl.topAnchor constraintEqualToAnchor:_subLbl.bottomAnchor constant:10],
-        [_statusLbl.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:24],
-        [_statusLbl.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-24],
+        [_keyCard.topAnchor constraintEqualToAnchor:_livePill.bottomAnchor constant:12],
+        [_keyCard.leadingAnchor constraintEqualToAnchor:_content.leadingAnchor constant:14],
+        [_keyCard.trailingAnchor constraintEqualToAnchor:_content.trailingAnchor constant:-14],
 
-        [_card.topAnchor constraintEqualToAnchor:_statusLbl.bottomAnchor constant:14],
-        [_card.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:18],
-        [_card.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-18],
+        [_gameCard.topAnchor constraintEqualToAnchor:_keyCard.bottomAnchor constant:10],
+        [_gameCard.leadingAnchor constraintEqualToAnchor:_content.leadingAnchor constant:14],
+        [_gameCard.trailingAnchor constraintEqualToAnchor:_content.trailingAnchor constant:-14],
 
-        [_applyBtn.topAnchor constraintEqualToAnchor:_card.bottomAnchor constant:16],
-        [_applyBtn.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:18],
-        [_applyBtn.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-18],
-        [_applyBtn.heightAnchor constraintEqualToConstant:52],
+        [_startBtn.topAnchor constraintEqualToAnchor:_gameCard.bottomAnchor constant:12],
+        [_startBtn.leadingAnchor constraintEqualToAnchor:_content.leadingAnchor constant:14],
+        [_startBtn.trailingAnchor constraintEqualToAnchor:_content.trailingAnchor constant:-14],
+        [_startBtn.heightAnchor constraintEqualToConstant:50],
 
-        [_resetBtn.topAnchor constraintEqualToAnchor:_applyBtn.bottomAnchor constant:10],
-        [_resetBtn.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:18],
-        [_resetBtn.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-18],
-        [_resetBtn.heightAnchor constraintEqualToConstant:52],
+        [_resetBtn.topAnchor constraintEqualToAnchor:_startBtn.bottomAnchor constant:8],
+        [_resetBtn.leadingAnchor constraintEqualToAnchor:_content.leadingAnchor constant:14],
+        [_resetBtn.trailingAnchor constraintEqualToAnchor:_content.trailingAnchor constant:-14],
+        [_resetBtn.heightAnchor constraintEqualToConstant:44],
 
-        [_log.topAnchor constraintEqualToAnchor:_resetBtn.bottomAnchor constant:16],
-        [_log.leadingAnchor constraintEqualToAnchor:content.leadingAnchor constant:18],
-        [_log.trailingAnchor constraintEqualToAnchor:content.trailingAnchor constant:-18],
-        [_log.heightAnchor constraintEqualToConstant:220],
-        [_log.bottomAnchor constraintEqualToAnchor:content.bottomAnchor constant:-20],
+        [_injLbl.topAnchor constraintEqualToAnchor:_resetBtn.bottomAnchor constant:12],
+        [_injLbl.leadingAnchor constraintEqualToAnchor:_content.leadingAnchor constant:14],
+        [_injVal.centerYAnchor constraintEqualToAnchor:_injLbl.centerYAnchor],
+        [_injVal.trailingAnchor constraintEqualToAnchor:_content.trailingAnchor constant:-14],
+
+        [_progTrack.topAnchor constraintEqualToAnchor:_injLbl.bottomAnchor constant:5],
+        [_progTrack.leadingAnchor constraintEqualToAnchor:_content.leadingAnchor constant:14],
+        [_progTrack.trailingAnchor constraintEqualToAnchor:_content.trailingAnchor constant:-14],
+        [_progTrack.heightAnchor constraintEqualToConstant:8],
+
+        [_progFill.leadingAnchor constraintEqualToAnchor:_progTrack.leadingAnchor],
+        [_progFill.topAnchor constraintEqualToAnchor:_progTrack.topAnchor],
+        [_progFill.bottomAnchor constraintEqualToAnchor:_progTrack.bottomAnchor],
+        [_progFill.widthAnchor constraintEqualToAnchor:_progTrack.widthAnchor multiplier:0.0],
+
+        [_console.topAnchor constraintEqualToAnchor:_progTrack.bottomAnchor constant:10],
+        [_console.leadingAnchor constraintEqualToAnchor:_content.leadingAnchor constant:14],
+        [_console.trailingAnchor constraintEqualToAnchor:_content.trailingAnchor constant:-14],
+        [_console.heightAnchor constraintEqualToConstant:120],
+
+        [_footer.topAnchor constraintEqualToAnchor:_console.bottomAnchor constant:8],
+        [_footer.leadingAnchor constraintEqualToAnchor:_content.leadingAnchor constant:14],
+        [_footer.trailingAnchor constraintEqualToAnchor:_content.trailingAnchor constant:-14],
+        [_footer.bottomAnchor constraintEqualToAnchor:_content.bottomAnchor constant:-14],
     ]];
+    [self layoutKeyCard];
+}
 
-    [self reloadCfg];
-    [self buildGate];
-    [self checkStoredLicense];
+- (void)layoutKeyCard {
+    UIView *c = _keyCard;
+    UILabel *keyHdr = _keyHdr;
+    UITextField *kf = _keyField;
+    LXGoldButton *vb = _verifyBtn;
+
+    [NSLayoutConstraint activateConstraints:@[
+        [keyHdr.topAnchor constraintEqualToAnchor:c.topAnchor constant:10],
+        [keyHdr.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:12],
+        [keyHdr.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-12],
+
+        [_keyLab.topAnchor constraintEqualToAnchor:_keyHdr.bottomAnchor constant:10],
+        [_keyLab.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:12],
+
+        [kf.topAnchor constraintEqualToAnchor:_keyLab.bottomAnchor constant:4],
+        [kf.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:12],
+        [kf.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-12],
+        [kf.heightAnchor constraintEqualToConstant:40],
+
+        [vb.topAnchor constraintEqualToAnchor:kf.bottomAnchor constant:8],
+        [vb.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:12],
+        [vb.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-12],
+        [vb.heightAnchor constraintEqualToConstant:42],
+
+        [_stStatus.topAnchor constraintEqualToAnchor:vb.bottomAnchor constant:10],
+        [_stStatus.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:12],
+        [_stStatusV.centerYAnchor constraintEqualToAnchor:_stStatus.centerYAnchor],
+        [_stStatusV.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-12],
+
+        [_stDur.topAnchor constraintEqualToAnchor:_stStatus.bottomAnchor constant:5],
+        [_stDur.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:12],
+        [_stDurV.centerYAnchor constraintEqualToAnchor:_stDur.centerYAnchor],
+        [_stDurV.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-12],
+
+        [_stHwid.topAnchor constraintEqualToAnchor:_stDur.bottomAnchor constant:5],
+        [_stHwid.leadingAnchor constraintEqualToAnchor:c.leadingAnchor constant:12],
+        [_stHwidV.centerYAnchor constraintEqualToAnchor:_stHwid.centerYAnchor],
+        [_stHwidV.trailingAnchor constraintEqualToAnchor:c.centerXAnchor constant:0],
+
+        [_stSrv.topAnchor constraintEqualToAnchor:_stHwid.topAnchor],
+        [_stSrv.leadingAnchor constraintEqualToAnchor:c.centerXAnchor constant:8],
+        [_stSrvV.centerYAnchor constraintEqualToAnchor:_stSrv.centerYAnchor],
+        [_stSrvV.trailingAnchor constraintEqualToAnchor:c.trailingAnchor constant:-12],
+
+        [_stHwid.bottomAnchor constraintEqualToAnchor:c.bottomAnchor constant:-12],
+    ]];
 }
 
 - (void)viewDidAppear:(BOOL)animated {
@@ -993,212 +1225,96 @@ static UIColor *LXLine(void)      { return [UIColor colorWithRed:0.36 green:0.28
 }
 
 - (UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }
+- (BOOL)textFieldShouldReturn:(UITextField *)tf { [self doActivate]; return YES; }
 
 - (void)reloadCfg {
     _cfg = lx_load_config();
-    if (!_cfg || !_cfg.targets.count) {
-        _targetLbl.text = @"belum ada target";
-        _pathLbl.text = @"isi config.json lalu buka ulang app";
-        return;
+    if (_cfg.targets.count) {
+        LXTarget *t = _cfg.targets.firstObject;
+        _gameName.text = t.display;
     }
-    LXTarget *t = _cfg.targets.firstObject;
-    LXFileRule *r = t.files.firstObject;
-    _targetLbl.text = t.display;
-    _pathLbl.text = r ? r.rel : @"—";
+    [self setProgress:0 text:@"IDLE"];
+    [self checkStoredLicense];
 }
 
-- (void)appendLine:(NSString *)s {
+- (void)setProgress:(CGFloat)p text:(NSString *)txt {
+    _lastPct = p;
+    for (NSLayoutConstraint *c in _progTrack.constraints) {
+        if (c.firstItem == _progFill && c.firstAttribute == NSLayoutAttributeWidth) {
+            c.active = NO;
+        }
+    }
+    [_progTrack addConstraint:[_progFill.widthAnchor constraintEqualToAnchor:_progTrack.widthAnchor
+                                                               multiplier:MAX(0.001, p)]];
+    _injVal.text = txt ?: [NSString stringWithFormat:@"%.0f%%", p * 100];
+    _progFill.backgroundColor = p >= 1.0 ? cGold() : cGoldLo();
+}
+
+- (void)log:(NSString *)s {
     dispatch_async(dispatch_get_main_queue(), ^{
-        [self->_lines addObject:s];
+        NSDateFormatter *f = [NSDateFormatter new];
+        f.dateFormat = @"HH:mm";
+        NSString *line = [NSString stringWithFormat:@"[%@] %@",
+                          [f stringFromDate:[NSDate date]], s];
+        [self->_lines addObject:line];
         if (self->_lines.count > 400) [self->_lines removeObjectAtIndex:0];
-        self->_log.text = [self->_lines componentsJoinedByString:@"\n"];
-        NSRange r = NSMakeRange(self->_log.text.length, 0);
-        [self->_log scrollRangeToVisible:r];
+        self->_console.text = [self->_lines componentsJoinedByString:@"\n"];
+        [self->_console scrollRangeToVisible:NSMakeRange(self->_console.text.length, 0)];
     });
 }
 
-- (void)setBusy:(BOOL)b title:(NSString *)s {
-    _busy = b;
-    _applyBtn.enabled = !b;
-    _resetBtn.enabled = !b;
-    _applyBtn.alpha = (!b || 1) ? (b ? 0.5 : 1.0) : 1.0;
-    _resetBtn.alpha = b ? 0.5 : 1.0;
-    if (s) _statusLbl.text = s;
-}
-
-- (void)haptic:(int)style {
-    UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:style];
-    [h impactOccurred];
-}
-
 - (void)bootSequence {
-    [self appendLine:[NSString stringWithFormat:@"📁 %@/config.json", lx_ws()]];
-    [self appendLine:[NSString stringWithFormat:@"📦 %@/payloads/", lx_ws()]];
+    [self log:@"initializing LoaderX engine"];
     void *cmlib = lx_cm_lib();
-    [self appendLine:cmlib ? @"✔ containermanager dimuat"
-                           : @"✕ containermanager gagal dimuat"];
-
+    [self log:cmlib ? @"containermanager: OK" : @"containermanager: FAILED"];
     NSDictionary *j = lx_journal();
     if (j.count) {
-        [self appendLine:[NSString stringWithFormat:@"⏳ journal: %lu file menunggu reset",
-                          (unsigned long)j.count]];
-        for (NSString *d in j) {
-            [self appendLine:[NSString stringWithFormat:@"   %@", d.lastPathComponent]];
-        }
-        _statusLbl.text = @"ada patch aktif — tekan RESET";
-        _statusLbl.textColor = [UIColor colorWithRed:1.0 green:0.72 blue:0.25 alpha:1];
-    } else {
-        _statusLbl.text = cmlib ? @"siap — MHA aktif" : @"siap (mode terbatas)";
+        [self log:[NSString stringWithFormat:@"journal: %lu file menunggu reset",
+                   (unsigned long)j.count]];
+        [self setProgress:0 text:@"PERLU RESET"];
     }
-}
-
-
-// ---------------- license gate
-- (void)buildGate {
-    _gate = [UIView new];
-    _gate.translatesAutoresizingMaskIntoConstraints = NO;
-    _gate.backgroundColor = [UIColor colorWithRed:0.03 green:0.03 blue:0.04 alpha:1];
-    _gate.hidden = YES;
-    [self.view addSubview:_gate];
-    [NSLayoutConstraint activateConstraints:@[
-        [_gate.topAnchor constraintEqualToAnchor:self.view.topAnchor],
-        [_gate.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
-        [_gate.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
-        [_gate.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
-    ]];
-
-    UILabel *lock = [UILabel new];
-    lock.translatesAutoresizingMaskIntoConstraints = NO;
-    lock.text = @"HEXSA";
-    lock.font = [UIFont systemFontOfSize:34 weight:UIFontWeightBlack];
-    lock.textColor = LXGold();
-    lock.textAlignment = NSTextAlignmentCenter;
-    [_gate addSubview:lock];
-
-    UILabel *sub = [UILabel new];
-    sub.translatesAutoresizingMaskIntoConstraints = NO;
-    sub.text = @"masukkan license key";
-    sub.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
-    sub.textColor = [UIColor colorWithRed:0.55 green:0.50 blue:0.36 alpha:1];
-    sub.textAlignment = NSTextAlignmentCenter;
-    [_gate addSubview:sub];
-
-    _keyField = [UITextField new];
-    _keyField.translatesAutoresizingMaskIntoConstraints = NO;
-    _keyField.placeholder = @"XXXX-XXXX-XXXX";
-    _keyField.textAlignment = NSTextAlignmentCenter;
-    _keyField.autocapitalizationType = UITextAutocapitalizationTypeAllCharacters;
-    _keyField.autocorrectionType = UITextAutocorrectionTypeNo;
-    _keyField.font = [UIFont monospacedSystemFontOfSize:17 weight:UIFontWeightSemibold];
-    _keyField.textColor = [UIColor whiteColor];
-    _keyField.backgroundColor = LXPanel();
-    _keyField.layer.cornerRadius = 12;
-    _keyField.layer.borderWidth = 1;
-    _keyField.layer.borderColor = LXLine().CGColor;
-    _keyField.returnKeyType = UIReturnKeyGo;
-    _keyField.delegate = self;
-    [_gate addSubview:_keyField];
-
-    LXButton *activate = [[LXButton alloc] initWithTitle:@"AKTIFKAN" danger:NO];
-    activate.translatesAutoresizingMaskIntoConstraints = NO;
-    [activate addTarget:self action:@selector(doActivate) forControlEvents:UIControlEventTouchUpInside];
-    [_gate addSubview:activate];
-
-    _gateMsg = [UILabel new];
-    _gateMsg.translatesAutoresizingMaskIntoConstraints = NO;
-    _gateMsg.font = [UIFont systemFontOfSize:12 weight:UIFontWeightMedium];
-    _gateMsg.textColor = [UIColor colorWithRed:1 green:0.45 blue:0.45 alpha:1];
-    _gateMsg.textAlignment = NSTextAlignmentCenter;
-    _gateMsg.numberOfLines = 0;
-    [_gate addSubview:_gateMsg];
-
-    UILabel *hint = [UILabel new];
-    hint.translatesAutoresizingMaskIntoConstraints = NO;
-    hint.text = [NSString stringWithFormat:@"device: %@", lx_device_id()];
-    hint.font = [UIFont monospacedSystemFontOfSize:9 weight:UIFontWeightRegular];
-    hint.textColor = [UIColor colorWithRed:0.38 green:0.38 blue:0.42 alpha:1];
-    hint.textAlignment = NSTextAlignmentCenter;
-    hint.numberOfLines = 2;
-    [_gate addSubview:hint];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [lock.centerYAnchor constraintEqualToAnchor:_gate.centerYAnchor constant:-150],
-        [lock.centerXAnchor constraintEqualToAnchor:_gate.centerXAnchor],
-
-        [sub.topAnchor constraintEqualToAnchor:lock.bottomAnchor constant:6],
-        [sub.centerXAnchor constraintEqualToAnchor:_gate.centerXAnchor],
-
-        [_keyField.topAnchor constraintEqualToAnchor:sub.bottomAnchor constant:28],
-        [_keyField.leadingAnchor constraintEqualToAnchor:_gate.leadingAnchor constant:32],
-        [_keyField.trailingAnchor constraintEqualToAnchor:_gate.trailingAnchor constant:-32],
-        [_keyField.heightAnchor constraintEqualToConstant:52],
-
-        [activate.topAnchor constraintEqualToAnchor:_keyField.bottomAnchor constant:14],
-        [activate.leadingAnchor constraintEqualToAnchor:_gate.leadingAnchor constant:32],
-        [activate.trailingAnchor constraintEqualToAnchor:_gate.trailingAnchor constant:-32],
-        [activate.heightAnchor constraintEqualToConstant:52],
-
-        [_gateMsg.topAnchor constraintEqualToAnchor:activate.bottomAnchor constant:16],
-        [_gateMsg.leadingAnchor constraintEqualToAnchor:_gate.leadingAnchor constant:32],
-        [_gateMsg.trailingAnchor constraintEqualToAnchor:_gate.trailingAnchor constant:-32],
-
-        [hint.bottomAnchor constraintEqualToAnchor:_gate.safeAreaLayoutGuide.bottomAnchor constant:-20],
-        [hint.leadingAnchor constraintEqualToAnchor:_gate.leadingAnchor constant:24],
-        [hint.trailingAnchor constraintEqualToAnchor:_gate.trailingAnchor constant:-24],
-    ]];
-}
-
-- (BOOL)textFieldShouldReturn:(UITextField *)tf { [self doActivate]; return YES; }
-
-- (void)checkStoredLicense {
+    _stSrvV.text = cmlib ? @"ONLINE" : @"LIMITED";
+    _stSrvV.textColor = cmlib ? cGreen() : cRed();
     NSString *saved = lx_kc_get(kKeychainAcct);
-    if (!saved.length) { [self showGate:@"belum ada key"]; return; }
-    _keyField.text = saved;
-    [self verifyKey:saved];
+    if (saved.length) { _keyField.text = saved; [self verifyKey:saved]; }
+    else [self log:@"masukkan license key"];
 }
 
-- (void)showGate:(NSString *)msg {
-    _licensed = NO;
-    _gate.hidden = NO;
-    _gateMsg.text = msg ?: @"";
-    [_gate.superview bringSubviewToFront:_gate];
-}
-
-- (void)hideGate {
-    _licensed = YES;
-    _gate.hidden = YES;
+- (void)showStatus:(NSString *)status color:(UIColor *)col {
+    _stStatusV.text = status;
+    _stStatusV.textColor = col;
 }
 
 - (void)doActivate {
     NSString *k = [_keyField.text stringByTrimmingCharactersInSet:
                    NSCharacterSet.whitespaceAndNewlineCharacterSet].uppercaseString;
-    if (!k.length) { _gateMsg.text = @"key kosong"; return; }
-    _gateMsg.text = @"memeriksa…";
-    _gateMsg.textColor = [UIColor colorWithRed:0.96 green:0.78 blue:0.24 alpha:1];
-
+    if (!k.length) { [self showStatus:@"MASUKKAN KEY" color:cRed()]; return; }
+    [self showStatus:@"MEMERIKSA…" color:cGold()];
+    [_verifyBtn setEnabled:NO];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSDictionary *info = nil; NSString *msg = nil;
         LXLicenseState st = lx_validate(k, &info, &msg);
         dispatch_async(dispatch_get_main_queue(), ^{
+            [self->_verifyBtn setEnabled:YES];
             if (st == LXLicenseValid) {
                 lx_kc_set(kKeychainAcct, k);
-                [self hideGate];
-                [self haptic:UIImpactFeedbackStyleHeavy];
-                [self appendLine:[NSString stringWithFormat:@"✔ lisensi aktif · device %@",
-                                  lx_device_id()]];
-                if (info[@"expires_at"]) {
-                    NSDate *d = [NSDate dateWithTimeIntervalSince1970:[info[@"expires_at"] doubleValue]];
-                    NSDateFormatter *f = [NSDateFormatter new];
-                    f.dateFormat = @"yyyy-MM-dd HH:mm";
-                    [self appendLine:[NSString stringWithFormat:@"   berlaku sampai %@", [f stringFromDate:d]]];
-                }
-                _statusLbl.text = @"✔ lisensi aktif";
-                _statusLbl.textColor = LXGold();
+                self->_licensed = YES;
+                [self showStatus:@"ACTIVE / VERIFIED" color:cGreen()];
+                self->_stHwidV.text = @"LOCKED (OK)";
+                self->_stHwidV.textColor = cGreen();
+                [self log:@"license verified"];
+                [self log:@"HWID locked to this device"];
+                [self updateDuration:info[@"expires_at"]];
+                [self setProgress:1.0 text:@"READY TO INJECT (100%)"];
+                UIImpactFeedbackGenerator *h = [[UIImpactFeedbackGenerator alloc] initWithStyle:UIImpactFeedbackStyleHeavy];
+                [h impactOccurred];
             } else {
-                _gateMsg.textColor = [UIColor colorWithRed:1 green:0.45 blue:0.45 alpha:1];
-                _gateMsg.text = msg ?: @"key tidak valid";
-                [self haptic:UIImpactFeedbackStyleRigid];
-                if (st == LXLicenseTampered) [self showGate:@"respons tidak sah — koneksi mungkin dicegat"];
+                self->_licensed = NO;
+                [self showStatus:(msg ?: @"INVALID") color:cRed()];
+                self->_stHwidV.text = @"UNLOCKED";
+                self->_stHwidV.textColor = cRed();
+                [self log:[NSString stringWithFormat:@"license ditolak: %@", msg ?: @"?"]];
+                [self setProgress:0 text:@"NOT LICENSED"];
             }
         });
     });
@@ -1210,55 +1326,65 @@ static UIColor *LXLine(void)      { return [UIColor colorWithRed:0.36 green:0.28
         LXLicenseState st = lx_validate(k, &info, &msg);
         dispatch_async(dispatch_get_main_queue(), ^{
             if (st == LXLicenseValid) {
-                [self hideGate];
-                [self appendLine:@"✔ lisensi tersimpan masih valid"];
+                self->_licensed = YES;
+                [self showStatus:@"ACTIVE / VERIFIED" color:cGreen()];
+                self->_stHwidV.text = @"LOCKED (OK)";
+                self->_stHwidV.textColor = cGreen();
+                [self updateDuration:info[@"expires_at"]];
+                [self setProgress:1.0 text:@"READY TO INJECT (100%)"];
+                [self log:@"lisensi tersimpan valid"];
             } else {
                 lx_kc_set(kKeychainAcct, nil);
-                [self showGate:msg ?: @"lisensi tidak valid lagi"];
+                self->_licensed = NO;
+                [self showStatus:(msg ?: @"EXPIRED") color:cRed()];
+                [self log:@"lisensi tidak valid lagi"];
             }
         });
     });
 }
 
+- (void)updateDuration:(id)exp {
+    if (!exp || exp == NSNull.null) { _stDurV.text = @"LIFETIME"; return; }
+    NSTimeInterval t = [exp doubleValue] - [[NSDate date] timeIntervalSince1970];
+    if (t <= 0) { _stDurV.text = @"EXPIRED"; _stDurV.textColor = cRed(); return; }
+    long h = (long)(t / 3600), m = (long)((t - h * 3600) / 60);
+    _stDurV.text = h >= 24 ? [NSString stringWithFormat:@"%ldD %ldH", h / 24, h % 24]
+                           : [NSString stringWithFormat:@"%ldH %ldM", h, m];
+}
+
 - (void)doApply {
     if (_busy) return;
-    if (!_licensed) { [self showGate:@"aktifkan lisensi dulu"]; return; }
-    [self haptic:UIImpactFeedbackStyleMedium];
-    [self setBusy:YES title:@"menginject…"];
-    [self appendLine:@"── INJECT ──"];
+    if (!_licensed) { [self log:@"tolak: lisensi belum aktif"]; [self showStatus:@"NOT LICENSED" color:cRed()]; return; }
+    _busy = YES;
+    [_startBtn setEnabled:NO]; [_resetBtn setEnabled:NO];
+    [self setProgress:0.15 text:@"INJECTING…"];
+    [self log:@"── inject dimulai ──"];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSDictionary *res = lx_apply(self->_cfg);
-        for (NSString *l in res[@"log"]) {
-            dispatch_async(dispatch_get_main_queue(), ^{ [self appendLine:l]; });
-        }
+        for (NSString *l in res[@"log"]) [self log:l];
         dispatch_async(dispatch_get_main_queue(), ^{
             BOOL ok = [res[@"ok"] integerValue] > 0;
-            _statusLbl.text = ok ? @"✔ terinject" : @"✕ gagal";
-            _statusLbl.textColor = ok ? LXGold() : [UIColor colorWithRed:1 green:0.42 blue:0.42 alpha:1];
-            [self setBusy:NO title:nil];
-            [self haptic:ok ? UIImpactFeedbackStyleHeavy : UIImpactFeedbackStyleRigid];
+            [self setProgress:ok ? 1.0 : 0.0 text:ok ? @"INJECTED (100%)" : @"INJECT GAGAL"];
+            self->_busy = NO;
+            [self->_startBtn setEnabled:YES]; [self->_resetBtn setEnabled:YES];
         });
     });
 }
 
 - (void)doRestore {
     if (_busy) return;
-    // RESET selalu diizinkan — file asli harus bisa dikembalikan
-    // walau lisensi sudah tidak berlaku.
-    [self haptic:UIImpactFeedbackStyleMedium];
-    [self setBusy:YES title:@"mereset…"];
-    [self appendLine:@"── RESET ──"];
+    _busy = YES;
+    [_startBtn setEnabled:NO]; [_resetBtn setEnabled:NO];
+    [self setProgress:0.5 text:@"RESETTING…"];
+    [self log:@"── reset dimulai ──"];
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSDictionary *res = lx_restore();
-        for (NSString *l in res[@"log"]) {
-            dispatch_async(dispatch_get_main_queue(), ^{ [self appendLine:l]; });
-        }
+        for (NSString *l in res[@"log"]) [self log:l];
         dispatch_async(dispatch_get_main_queue(), ^{
             BOOL ok = [res[@"ok"] integerValue] > 0;
-            _statusLbl.text = ok ? @"✔ kembali ke asli" : @"✕ reset gagal";
-            _statusLbl.textColor = ok ? LXGold() : [UIColor colorWithRed:1 green:0.42 blue:0.42 alpha:1];
-            [self setBusy:NO title:nil];
-            [self haptic:ok ? UIImpactFeedbackStyleHeavy : UIImpactFeedbackStyleRigid];
+            [self setProgress:ok ? 1.0 : 0.0 text:ok ? @"RESTORED (100%)" : @"RESET GAGAL"];
+            self->_busy = NO;
+            [self->_startBtn setEnabled:YES]; [self->_resetBtn setEnabled:YES];
         });
     });
 }
