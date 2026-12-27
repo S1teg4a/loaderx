@@ -435,11 +435,13 @@ static NSDictionary *lx_apply(LXConfig *cfg) {
                     [log addObject:[NSString stringWithFormat:@"✕ backup gagal: %@", r.rel.lastPathComponent]];
                     fail++; continue;
                 }
-                j[dest] = @{ @"backup": bak, @"existed": @YES, @"bundle": t.bundle };
+                j[dest] = @{ @"backup": bak, @"existed": @YES,
+                             @"bundle": t.bundle, @"rel": r.rel };
             } else {
                 [fm createDirectoryAtPath:[dest stringByDeletingLastPathComponent]
                        withIntermediateDirectories:YES attributes:nil error:NULL];
-                j[dest] = @{ @"existed": @NO, @"bundle": t.bundle };
+                j[dest] = @{ @"existed": @NO,
+                             @"bundle": t.bundle, @"rel": r.rel };
             }
             lx_journal_save(j);
 
@@ -463,31 +465,68 @@ static NSDictionary *lx_restore(void) {
     NSFileManager *fm = NSFileManager.defaultManager;
     NSUInteger n = 0;
 
+    // sandbox extension mati setelah app di-background / restart.
+    // Aktifkan ulang untuk setiap bundle yang tercatat SEBELUM menyentuh file.
+    NSMutableDictionary<NSString *, NSString *> *containers = [NSMutableDictionary dictionary];
+    for (NSString *dest in j.allKeys) {
+        NSString *bundle = j[dest][@"bundle"];
+        if (!bundle.length || containers[bundle]) continue;
+        NSString *c = lx_container(bundle);
+        if (c) {
+            containers[bundle] = c;
+            [log addObject:[NSString stringWithFormat:@"🔓 akses ulang: %@", bundle]];
+        } else {
+            containers[bundle] = @"";
+            [log addObject:[NSString stringWithFormat:@"✕ tidak bisa akses: %@", bundle]];
+        }
+    }
+
     for (NSString *dest in j.allKeys) {
         NSDictionary *e = j[dest];
         if (![e isKindOfClass:NSDictionary.class]) continue;
+
+        // path tersimpan berisi UUID container lama — bisa berubah / tidak valid
+        // lagi setelah app di-background. Bangun ulang dari container segar.
+        NSString *bundle = e[@"bundle"];
+        NSString *rel    = e[@"rel"];
+        NSString *actual = dest;
+        if (bundle.length && rel.length) {
+            NSString *c = containers[bundle];
+            if (c.length) actual = [c stringByAppendingPathComponent:rel];
+        }
+
         if ([e[@"existed"] boolValue]) {
             NSString *bak = e[@"backup"];
             if (bak && [fm fileExistsAtPath:bak]) {
-                [fm removeItemAtPath:dest error:NULL];
-                if ([fm copyItemAtPath:bak toPath:dest error:NULL]) {
-                    [log addObject:[NSString stringWithFormat:@"↩ %@", dest.lastPathComponent]];
+                [fm removeItemAtPath:actual error:NULL];
+                [[NSFileManager defaultManager] createDirectoryAtPath:[actual stringByDeletingLastPathComponent]
+                                          withIntermediateDirectories:YES attributes:nil error:NULL];
+                if ([fm copyItemAtPath:bak toPath:actual error:NULL]) {
+                    [log addObject:[NSString stringWithFormat:@"↩ %@", actual.lastPathComponent]];
                     n++;
                 } else {
-                    [log addObject:[NSString stringWithFormat:@"✕ restore gagal %@", dest.lastPathComponent]];
+                    [log addObject:[NSString stringWithFormat:@"✕ restore gagal %@ — %@",
+                        actual.lastPathComponent, fm ? @"izin ditolak?" : @""]];
                 }
             } else {
                 [log addObject:[NSString stringWithFormat:@"⚠ backup hilang: %@", dest.lastPathComponent]];
             }
         } else {
-            [fm removeItemAtPath:dest error:NULL];
-            [log addObject:[NSString stringWithFormat:@"🗑 %@", dest.lastPathComponent]];
+            [fm removeItemAtPath:actual error:NULL];
+            [log addObject:[NSString stringWithFormat:@"🗑 %@", actual.lastPathComponent]];
             n++;
         }
     }
-    [fm removeItemAtPath:lx_journal_path() error:NULL];
-    [log insertObject:[NSString stringWithFormat:@"RESTORED %lu file", (unsigned long)n] atIndex:0];
-    return @{ @"log": log };
+    // journal hanya dihapus kalau SEMUA entri berhasil dipulihkan.
+    // Kalau ada yang gagal, biarkan supaya bisa dicoba lagi.
+    if (n >= j.count) {
+        [fm removeItemAtPath:lx_journal_path() error:NULL];
+        [log insertObject:[NSString stringWithFormat:@"RESTORED %lu file", (unsigned long)n] atIndex:0];
+    } else {
+        [log insertObject:[NSString stringWithFormat:@"RESTORED %lu dari %lu — sisa tetap di journal",
+                          (unsigned long)n, (unsigned long)j.count] atIndex:0];
+    }
+    return @{ @"log": log, @"ok": @(n) };
 }
 
 static BOOL lx_is_patched(void) { return lx_journal().count > 0; }
@@ -829,7 +868,19 @@ static UIColor *LXLine(void)      { return [UIColor colorWithRed:0.36 green:0.28
     void *cmlib = lx_cm_lib();
     [self appendLine:cmlib ? @"✔ containermanager dimuat"
                            : @"✕ containermanager gagal dimuat"];
-    _statusLbl.text = cmlib ? @"siap — MHA aktif" : @"siap (mode terbatas)";
+
+    NSDictionary *j = lx_journal();
+    if (j.count) {
+        [self appendLine:[NSString stringWithFormat:@"⏳ journal: %lu file menunggu reset",
+                          (unsigned long)j.count]];
+        for (NSString *d in j) {
+            [self appendLine:[NSString stringWithFormat:@"   %@", d.lastPathComponent]];
+        }
+        _statusLbl.text = @"ada patch aktif — tekan RESET";
+        _statusLbl.textColor = [UIColor colorWithRed:1.0 green:0.72 blue:0.25 alpha:1];
+    } else {
+        _statusLbl.text = cmlib ? @"siap — MHA aktif" : @"siap (mode terbatas)";
+    }
 }
 
 - (void)doApply {
