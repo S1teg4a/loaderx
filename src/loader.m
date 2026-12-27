@@ -303,6 +303,10 @@ static NSString *lx_container(NSString *bundleID) {
     return m;
 }
 
+// forward decls
+static NSString *lx_container_for_bundle(NSString *bundleID);
+static void *lx_cm_lib(void);
+
 // ============================================================ patch / restore
 static NSDictionary *lx_apply(LXConfig *cfg) {
     NSMutableArray *log = [NSMutableArray array];
