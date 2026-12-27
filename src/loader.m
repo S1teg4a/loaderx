@@ -51,7 +51,41 @@ static NSString *lx_ws(void) {
     return d;
 }
 
+// config bawaan — dibuat otomatis kalau belum ada
+static NSString *lx_default_config_json(void) {
+    NSDictionary *d = @{
+        @"loader_name": @"LOADERX",
+        @"targets": @[@{
+            @"id": @"df",
+            @"display": @"DELTA FORCE (GARENA)",
+            @"bundle": @"com.garena.game.df",
+            @"files": @[@{
+                @"rel": @"Documents/DeltaForce/Saved/Dolphin/1.203.37119.4401/Paks/1.203.37119.4401.555_IOS_37674_P.pak",
+                @"payload": @"mod.pak",
+                @"sha256": @""
+            }]
+        }]
+    };
+    NSData *j = [NSJSONSerialization dataWithJSONObject:d
+                                                options:NSJSONWritingPrettyPrinted
+                                                  error:NULL];
+    return [[NSString alloc] initWithData:j encoding:NSUTF8StringEncoding];
+}
+
+static void lx_ensure_default_config(void) {
+    NSString *p = [lx_ws() stringByAppendingPathComponent:kConfigFile];
+    if ([NSFileManager.defaultManager fileExistsAtPath:p]) return;
+    NSString *j = lx_default_config_json();
+    [j writeToFile:p atomically:YES encoding:NSUTF8StringEncoding error:NULL];
+    // folder payloads
+    NSString *pd = [lx_ws() stringByAppendingPathComponent:@"payloads"];
+    [NSFileManager.defaultManager createDirectoryAtPath:pd withIntermediateDirectories:YES
+                                             attributes:nil error:NULL];
+    LOG(@"config bawaan dibuat: %@", p);
+}
+
 static LXConfig *lx_load_config(void) {
+    lx_ensure_default_config();
     NSString *p = [lx_ws() stringByAppendingPathComponent:kConfigFile];
     NSData *raw = [NSData dataWithContentsOfFile:p];
     if (!raw) { LOG(@"config tidak ada di %@", p); return nil; }
@@ -441,6 +475,8 @@ static void lx_auto_tick(void) {
     ]];
 
     [self reloadCfg];
+    [self appendLine:[NSString stringWithFormat:@"📁 config: %@/config.json", lx_ws()]];
+    [self appendLine:[NSString stringWithFormat:@"📦 payload: %@/payloads/", lx_ws()]];
 }
 
 - (void)viewDidAppear:(BOOL)animated {
