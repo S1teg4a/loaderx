@@ -229,6 +229,20 @@ static BOOL lx_verify_sig(NSString *timestamp, NSData *body, NSString *sigB64) {
     return ok;
 }
 
+// ---- grace period: izinkan offline sebentar setelah verifikasi terakhir sukses
+static NSString * const kGraceKey = @"grace_until";
+
+static void lx_grace_stamp(void) {
+    NSTimeInterval until = [[NSDate date] timeIntervalSince1970] + 48 * 3600;
+    lx_kc_set(kGraceKey, [NSString stringWithFormat:@"%.0f", until]);
+}
+static BOOL lx_grace_ok(void) {
+    NSString *v = lx_kc_get(kGraceKey);
+    if (!v.length) return NO;
+    return [[NSDate date] timeIntervalSince1970] < v.doubleValue;
+}
+static void lx_grace_clear(void) { lx_kc_set(kGraceKey, nil); }
+
 // ---- validasi ke server
 static LXLicenseState lx_validate(NSString *key, NSDictionary **outInfo, NSString **outMsg) {
     if (!key.length) { if (outMsg) *outMsg = @"key kosong"; return LXLicenseInvalid; }
@@ -1216,12 +1230,71 @@ static UIView *lx_hex_backdrop(void) {
     ]];
 }
 
+// ---- heartbeat ringan saat app kembali aktif
+static void lx_heartbeat_async(NSString *key, void (^done)(BOOL ok, NSString *reason)) {
+    if (!key.length) { if (done) done(NO, @"no key"); return; }
+    NSURL *u = [NSURL URLWithString:[kLicenseURL stringByAppendingString:@"/api/heartbeat"]];
+    NSMutableURLRequest *rq = [NSMutableURLRequest requestWithURL:u];
+    rq.HTTPMethod = @"POST";
+    rq.timeoutInterval = 15;
+    [rq setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
+    NSDictionary *body = @{ @"key": key, @"device_id": lx_device_id() };
+    rq.HTTPBody = [NSJSONSerialization dataWithJSONObject:body options:0 error:NULL];
+
+    [[NSURLSession.sharedSession dataTaskWithRequest:rq
+        completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+            if (e || !d) { if (done) done(YES, @"network"); return; }   // offline != dicabut
+            NSHTTPURLResponse *hr = (NSHTTPURLResponse *)r;
+            NSString *ts = [hr valueForHTTPHeaderField:@"X-Timestamp"];
+            NSString *sig = [hr valueForHTTPHeaderField:@"X-Signature"];
+            if (!ts.length || !sig.length || !lx_verify_sig(ts, d, sig)) {
+                if (done) done(NO, @"tampered"); return;
+            }
+            NSDictionary *j = [NSJSONSerialization JSONObjectWithData:d options:0 error:NULL];
+            if ([j[@"valid"] boolValue]) { if (done) done(YES, @"ok"); return; }
+            if (done) done(NO, j[@"reason"] ?: @"invalid");
+        }] resume];
+}
+
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
     static BOOL ran = NO;
-    if (ran) return;
-    ran = YES;
-    [self bootSequence];
+    if (!ran) {
+        ran = YES;
+        [self bootSequence];
+    }
+    [self heartbeatTick];
+}
+
+- (void)heartbeatTick {
+    NSString *k = lx_kc_get(kKeychainAcct);
+    if (!k.length) return;
+    lx_heartbeat_async(k, ^(BOOL ok, NSString *reason) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (ok) {
+                if ([reason isEqualToString:@"ok"]) {
+                    lx_grace_stamp();
+                    _stSrvV.text = @"ONLINE";
+                    _stSrvV.textColor = cGreen();
+                }
+                return;
+            }
+            // dicabut / expired / respons tidak sah
+            [self log:[NSString stringWithFormat:@"heartbeat: %@", reason]];
+            self->_licensed = NO;
+            lx_kc_set(kKeychainAcct, nil);
+            lx_grace_clear();
+            [self showStatus:@"LICENSE REVOKED" color:cRed()];
+            [self setProgress:0.0 text:@"NOT LICENSED"];
+            if (lx_journal().count) {
+                [self log:@"mengembalikan file asli…"];
+                dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+                    NSDictionary *res = lx_restore();
+                    for (NSString *l in res[@"log"]) [self log:l];
+                });
+            }
+        });
+    });
 }
 
 - (UIStatusBarStyle)preferredStatusBarStyle { return UIStatusBarStyleLightContent; }
@@ -1298,6 +1371,7 @@ static UIView *lx_hex_backdrop(void) {
             [self->_verifyBtn setEnabled:YES];
             if (st == LXLicenseValid) {
                 lx_kc_set(kKeychainAcct, k);
+                lx_grace_stamp();
                 self->_licensed = YES;
                 [self showStatus:@"ACTIVE / VERIFIED" color:cGreen()];
                 self->_stHwidV.text = @"LOCKED (OK)";
@@ -1324,8 +1398,23 @@ static UIView *lx_hex_backdrop(void) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSDictionary *info = nil; NSString *msg = nil;
         LXLicenseState st = lx_validate(k, &info, &msg);
+
+        // offline tapi masih dalam grace → anggap valid
+        if (st == LXLicenseNetwork && lx_grace_ok()) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                self->_licensed = YES;
+                [self showStatus:@"OFFLINE (GRACE)" color:cGold()];
+                self->_stHwidV.text = @"LOCKED (OK)";
+                self->_stHwidV.textColor = cGreen();
+                [self setProgress:1.0 text:@"READY TO INJECT (100%)"];
+                [self log:@"offline — masih dalam masa tenggang 48 jam"];
+            });
+            return;
+        }
+
         dispatch_async(dispatch_get_main_queue(), ^{
             if (st == LXLicenseValid) {
+                lx_grace_stamp();
                 self->_licensed = YES;
                 [self showStatus:@"ACTIVE / VERIFIED" color:cGreen()];
                 self->_stHwidV.text = @"LOCKED (OK)";
@@ -1334,10 +1423,32 @@ static UIView *lx_hex_backdrop(void) {
                 [self setProgress:1.0 text:@"READY TO INJECT (100%)"];
                 [self log:@"lisensi tersimpan valid"];
             } else {
-                lx_kc_set(kKeychainAcct, nil);
+                // bukan offline → lisensi benar-benar tidak berlaku
+                NSDictionary *j = lx_journal();
+                if (st != LXLicenseNetwork) {
+                    lx_kc_set(kKeychainAcct, nil);
+                    lx_grace_clear();
+                }
                 self->_licensed = NO;
                 [self showStatus:(msg ?: @"EXPIRED") color:cRed()];
-                [self log:@"lisensi tidak valid lagi"];
+                [self setProgress:0.0 text:@"NOT LICENSED"];
+
+                if (st == LXLicenseExpired || st == LXLicenseInvalid) {
+                    [self log:[NSString stringWithFormat:@"lisensi berakhir: %@", msg ?: @"?"]];
+                    if (j.count) {
+                        [self log:@"mengembalikan file asli otomatis…"];
+                        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+                            NSDictionary *res = lx_restore();
+                            for (NSString *l in res[@"log"]) [self log:l];
+                            dispatch_async(dispatch_get_main_queue(), ^{
+                                [self log:@"patch dibatalkan karena lisensi tidak berlaku"];
+                                [self setProgress:1.0 text:@"RESTORED"];
+                            });
+                        });
+                    }
+                } else {
+                    [self log:@"lisensi tidak valid lagi"];
+                }
             }
         });
     });
