@@ -27,6 +27,7 @@ jobs:
             -miphoneos-version-min=15.0 \
             -fobjc-arc -O2 \
             -framework Foundation -framework UIKit -framework CoreGraphics \
+            -lxpc \
             -o build/LoaderX \
             src/app.m src/loader.m
           file build/LoaderX
