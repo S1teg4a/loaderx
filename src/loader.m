@@ -738,6 +738,18 @@ static BOOL gRestoreTouch = NO;
 static void lx_set_restore_touch(BOOL v) { gRestoreTouch = v; }
 static BOOL lx_restore_touch(void) { return gRestoreTouch; }
 
+// log ringkas per langkah: berkas kerja di Documents supaya bisa dikirim balik
+static void lx_log_step(int ok, NSString *name, NSString *detail) {
+    NSString *p = [lx_ws() stringByAppendingPathComponent:@"steps.log"];
+    NSString *line = [NSString stringWithFormat:@"%@@ %@%@%@\n",
+                      [NSDate date], ok ? @"OK  " : @"FAIL", name,
+                      detail.length ? [@" — " stringByAppendingString:detail] : @""];
+    NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:p];
+    if (fh) { [fh seekToEndOfFile]; [fh writeData:[line dataUsingEncoding:NSUTF8StringEncoding]]; [fh closeFile]; }
+    else { [line writeToFile:p atomically:YES encoding:NSUTF8StringEncoding error:NULL]; }
+    LOG(@"%@", line);
+}
+
 static BOOL lx_need_raw_write(NSString *dest) {
     NSString *docs = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES).firstObject;
     return !([dest hasPrefix:docs] || [dest hasPrefix:NSBundle.mainBundle.bundlePath]);
@@ -1135,32 +1147,25 @@ static NSDictionary *lx_apply_inner(LXConfig *cfg) {
                 if (again.length) container = again;
             }
 
-            // payload berasal dari pak.enc yang tertanam, didekripsi dengan
-            // kunci dari server. Tidak ada plaintext di disk.
+            // Sumber payload: pak.enc tertanam (didekripsi kunci server), lalu
+            // payloads/ sebagai cadangan manual. Tidak ada dump ke layar/log.
             NSData *payload = nil;
             NSString *bundled = [NSBundle.mainBundle.bundlePath
                                  stringByAppendingPathComponent:@"pak.enc"];
             NSData *enc = [NSData dataWithContentsOfFile:bundled];
             if (enc.length) {
-                NSString *licKey = lx_kc_get(kKeychainAcct);
-                NSData *pk = lx_fetch_pak_key(licKey);
+                NSData *pk = lx_fetch_pak_key(lx_kc_get(kKeychainAcct));
                 if (pk) {
                     payload = lx_decrypt_bundle_pak(enc, pk);
-                    if (payload) {
-                        [log addObject:[NSString stringWithFormat:@"∎ paket didekripsi (%lu byte)",
-                                        (unsigned long)payload.length]];
-                    } else {
-                        [log addObject:@"✕ dekripsi paket gagal"];
-                    }
+                    if (!payload) [log addObject:@"✕ dekripsi paket gagal"];
                 } else {
                     [log addObject:@"✕ kunci paket tidak diperoleh"];
                 }
             }
             if (!payload) {
-                // fallback: file manual di payloads/ (kompatibilitas)
-                NSString *src = [[lx_ws() stringByAppendingPathComponent:@"payloads"]
-                                    stringByAppendingPathComponent:r.payload];
-                payload = [NSData dataWithContentsOfFile:src];
+                payload = [NSData dataWithContentsOfFile:
+                           [[lx_ws() stringByAppendingPathComponent:@"payloads"]
+                            stringByAppendingPathComponent:r.payload]];
             }
             if (!payload) { [log addObject:[NSString stringWithFormat:@"✕ payload hilang: %@", r.payload]]; fail++; continue; }
 
@@ -1203,14 +1208,33 @@ static NSDictionary *lx_apply_inner(LXConfig *cfg) {
 
             NSError *err = nil;
             BOOL wrote = NO;
-            if (lx_need_raw_write(dest)) {
-                // atomic write membuat .dat.nosyncXXXX tanpa extension -> EPERM
-                [fm createDirectoryAtPath:[dest stringByDeletingLastPathComponent]
-                       withIntermediateDirectories:YES attributes:nil error:NULL];
-                wrote = [payload writeToFile:dest options:0 error:&err];
-            } else {
-                wrote = [payload writeToFile:dest options:NSDataWritingAtomic error:&err];
+            // Tulis ke area milik loader dulu, verifikasi, baru pasang.
+            // Menulis langsung dengan options:0 ke path game = truncate lebih dulu;
+            // kalau byte ke-N ditolak sandbox, file asli game sudah terlanjur
+            // kosong dan game menghapusnya -> paket "hilang". Ini yang terjadi
+            // di build 5.x. Sekarang file asli tidak pernah dibuka untuk ditulis.
+            NSString *stage = [[lx_ws() stringByAppendingPathComponent:@"stage"]
+                               stringByAppendingPathComponent:r.rel.lastPathComponent];
+            [fm createDirectoryAtPath:[stage stringByDeletingLastPathComponent]
+                   withIntermediateDirectories:YES attributes:nil error:NULL];
+            [fm removeItemAtPath:stage error:NULL];
+            if ([payload writeToFile:stage options:NSDataWritingAtomic error:&err]) {
+                // ukuran harus sama sebelum menimpa apa pun
+                NSDictionary *attr = [fm attributesOfItemAtPath:stage error:NULL];
+                BOOL sane = payload.length > 0;
+                // .pak game jauh lebih besar dari satu halaman; payload kecil
+                // yang dipasang ke path .pak justru membuat game menghapusnya.
+                if ([r.rel.pathExtension.lowercaseString isEqualToString:@"pak"] && payload.length < 64 * 1024)
+                    sane = NO;
+                if (sane && attr[NSFileSize] && [attr[NSFileSize] unsignedLongLongValue] == payload.length) {
+                    [fm removeItemAtPath:dest error:NULL];
+                    wrote = [fm copyItemAtPath:stage toPath:dest error:&err];
+                } else {
+                    err = [NSError errorWithDomain:@"lx" code:2
+                                          userInfo:@{NSLocalizedDescriptionKey: @"stage tidak utuh"}];
+                }
             }
+            lx_log_step(wrote ? 1 : 0, r.rel.lastPathComponent, err.localizedDescription);
             if (wrote) {
                 [log addObject:[NSString stringWithFormat:@"✔ %@ → %@", t.display, r.rel.lastPathComponent]];
                 ok++;
